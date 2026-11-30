@@ -8,7 +8,7 @@ import {
   entryLabel,
 } from '../../../utils/roster.js';
 import { ROSTER_COLUMNS, DEFAULT_COLUMNS, statusSummary } from '../../../utils/rosterView.js';
-import { companionsLabel } from '../../../utils/companions';
+import { packageLabel } from '../../../utils/companions';
 
 function Badge({ tone, children }) {
   return <span className={`rost-badge rost-tone-${tone}`}>{children}</span>;
@@ -65,7 +65,7 @@ function Cell({ column, item, onSelect }) {
         <td>
           <Badge tone={status.tone}>{status.label}</Badge>
           {ticket && ticket.status === 'CONFIRMED' && (
-            <div className="exc-cell-sub">{companionsLabel(ticket.companions_count)}</div>
+            <div className="exc-cell-sub">{packageLabel(ticket.companions_count, ticket.has_shield)}</div>
           )}
           {status.sub && <div className="exc-cell-sub">{status.sub}</div>}
         </td>
@@ -91,7 +91,7 @@ function Cell({ column, item, onSelect }) {
           {ticket ? (
             <>
               <Badge tone={badgeTone('ticket', ticket.status)}>{ticketStatusLabel(ticket.status)}</Badge>
-              <div className="exc-cell-sub">{companionsLabel(ticket.companions_count)}</div>
+              <div className="exc-cell-sub">{packageLabel(ticket.companions_count, ticket.has_shield)}</div>
             </>
           ) : (
             <span className="rost-dash">لا توجد تذكرة</span>

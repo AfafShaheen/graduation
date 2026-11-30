@@ -396,6 +396,12 @@
   color: #594138;
 }
 
+.st-feature-item.st-missing,
+.st-feature-item.st-missing .st-feature-icon {
+  color: #9f2d00;
+  font-weight: 700;
+}
+
 .st-feature-item {
   display: flex;
   align-items: center;

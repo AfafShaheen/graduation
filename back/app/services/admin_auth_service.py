@@ -15,7 +15,7 @@ from app.core.security import (
     refresh_expires_in,
     get_password_hash,
     secret_key,
-    verify_password,
+    verify_password_async,
 )
 from app.services import refresh_token_service as refresh_store
 from app.services import login_throttle
@@ -48,18 +48,20 @@ async def login_admin(data: AdminLoginRequest, db: AsyncSession, client_ip: str 
     stmt = select(AdminModel).where(AdminModel.username == data.username)
     result = await db.execute(stmt)
     admin = result.scalar_one_or_none()
+    # nothing is written yet: give the database connection back while the password is checked
+    await db.commit()
 
     if not admin:
         # Run a dummy bcrypt check so an unknown username and a wrong password
         # take the same time (do not reveal which usernames exist).
-        verify_password(data.password, _DUMMY_HASH)
+        await verify_password_async(data.password, _DUMMY_HASH)
         await increment_login_failure(data.username, client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="اسم المستخدم أو كلمة السر غير صحيحة."
         )
 
-    if not verify_password(data.password, admin.password_hash):
+    if not await verify_password_async(data.password, admin.password_hash):
         await increment_login_failure(data.username, client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

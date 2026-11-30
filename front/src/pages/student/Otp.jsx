@@ -4,7 +4,7 @@ import '../../style/Otp.css';
 import '../../style/BrandHeader.css';
 import unionLogo from '../../assets/only-logo.png';
 import { verifyOtp, resendOtp, changeEmail, forgotPassword, getVerificationStatus } from '../../api/graduate';
-import { VERIFICATION_POLL_MS, ADMIN_CONFIRMED_MESSAGE, shouldAskVerification } from '../../utils/verificationPoll';
+import { ADMIN_CONFIRMED_MESSAGE, shouldAskVerification, verificationPollDelay } from '../../utils/verificationPoll';
 import { toLatinDigits } from '../../utils/digits';
 import { setGraduateSession, clearVerificationToken, setGraduateEmail, getVerificationToken, getGraduateEmail, setResetCode } from '../../api/session';
 import GraduateFooter from '../../components/GraduateFooter';
@@ -105,13 +105,19 @@ export default function Otp({
   useEffect(() => {
     if (isResetMode || !verificationToken) return undefined;
     let stopped = false;
+    let timer = null;
+    let askedAt = 0;
+    const startedAt = Date.now();
     const ask = async () => {
+      // coming back to the tab fires both events at once: one question is enough
+      if (Date.now() - askedAt < 5000) return;
       if (stopped || !shouldAskVerification({
         hasToken: true,
         visible: document.visibilityState === 'visible',
         status: statusRef.current,
         resetMode: false,
       })) return;
+      askedAt = Date.now();
       try {
         const result = await getVerificationStatus(verificationToken);
         if (stopped || !mounted.current || !result?.verified) return;
@@ -127,12 +133,18 @@ export default function Otp({
         /* a network hiccup or an expired token: the page keeps working with the code */
       }
     };
-    const timer = setInterval(ask, VERIFICATION_POLL_MS);
+    const schedule = () => {
+      timer = setTimeout(async () => {
+        await ask();
+        if (!stopped) schedule();
+      }, verificationPollDelay(Date.now() - startedAt));
+    };
+    schedule();
     document.addEventListener('visibilitychange', ask);
     window.addEventListener('focus', ask);
     return () => {
       stopped = true;
-      clearInterval(timer);
+      clearTimeout(timer);
       document.removeEventListener('visibilitychange', ask);
       window.removeEventListener('focus', ask);
     };

@@ -102,6 +102,7 @@ async def list_event_payments_service(
                     "college_name": college_name,
                 },
                 "companions_count": ticket.companions_count,
+                "has_shield": ticket.has_shield,
                 "price": str(ticket.price),
                 "status": ticket.status,
                 "payment": (
@@ -202,6 +203,7 @@ async def get_admin_ticket_service(db: AsyncSession, ticket_id: int) -> dict:
         "id": ticket.id,
         "status": ticket.status,
         "companions_count": ticket.companions_count,
+        "has_shield": ticket.has_shield,
         "price": str(ticket.price),
         "created_at": ticket.created_at,
         "confirmed_at": ticket.confirmed_at,

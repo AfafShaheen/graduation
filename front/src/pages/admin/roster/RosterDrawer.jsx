@@ -18,7 +18,7 @@ import {
   topLabel,
   entryLabel,
 } from '../../../utils/roster.js';
-import { companionsLabel } from '../../../utils/companions';
+import { packageLabel } from '../../../utils/companions';
 import useDialogA11y from '../../../hooks/useDialogA11y';
 
 const QR_TYPE_LABELS = { GRADUATE: 'رمز الخريج', COMPANION: 'رمز مرافق' };
@@ -296,7 +296,7 @@ export default function RosterDrawer({ row, stale, onClose, onChanged, onNotice 
                 </div>
                 <div>
                   <span className="exc-info-label">الفئة والسعر</span>
-                  <div className="exc-info-value">{companionsLabel(ticket.companions_count)}</div>
+                  <div className="exc-info-value">{packageLabel(ticket.companions_count, ticket.has_shield)}</div>
                   <span className="exc-info-sub num">{ticket.price || '—'}</span>
                 </div>
                 

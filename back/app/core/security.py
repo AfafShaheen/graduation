@@ -1,5 +1,7 @@
+import asyncio
 import os
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 import bcrypt
@@ -36,6 +38,23 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 def get_password_hash(password: str) -> str:
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+# bcrypt takes about 200 ms of CPU and releases the GIL: on the event loop it would stop every other
+# request, so request handlers use the two functions below. The pool is small on purpose (a shared
+# host has few cores); its threads start on first use, after Passenger has forked.
+_PASSWORD_THREADS = max(1, int(os.getenv("PASSWORD_THREADS") or min(4, os.cpu_count() or 2)))
+_password_pool = ThreadPoolExecutor(max_workers=_PASSWORD_THREADS, thread_name_prefix="bcrypt")
+
+
+async def verify_password_async(plain_password: str, hashed_password: str) -> bool:
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(_password_pool, verify_password, plain_password, hashed_password)
+
+
+async def hash_password_async(password: str) -> str:
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(_password_pool, get_password_hash, password)
 
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:

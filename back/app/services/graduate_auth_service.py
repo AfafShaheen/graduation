@@ -6,7 +6,7 @@ from app.models.graduate import GraduateModel
 from app.schemas.auth import GraduateLoginRequest
 from app.core.redis import redis_client
 from app.core.security import (
-    verify_password,
+    verify_password_async,
     get_password_hash,
     create_access_token,
     create_refresh_token,
@@ -65,18 +65,20 @@ async def login_graduate(data: GraduateLoginRequest, db: AsyncSession, client_ip
     stmt = select(GraduateModel).where(func.lower(GraduateModel.email) == email)
     result = await db.execute(stmt)
     graduate = result.scalar_one_or_none()
+    # nothing is written yet: give the database connection back while the password is checked
+    await db.commit()
 
     if not graduate:
         # Run a dummy bcrypt check so an unknown email and a wrong password
         # take the same time (do not reveal which emails exist).
-        verify_password(data.password, _DUMMY_HASH)
+        await verify_password_async(data.password, _DUMMY_HASH)
         await increment_graduate_login_failure(email, client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="البريد الإلكتروني أو كلمة السر غير صحيحة."
         )
 
-    if not verify_password(data.password, graduate.password_hash):
+    if not await verify_password_async(data.password, graduate.password_hash):
         await increment_graduate_login_failure(email, client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

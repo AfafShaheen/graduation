@@ -131,6 +131,7 @@ async def create_event_service(db: AsyncSession, data: EventCreate, admin: dict)
             EventTicketPackageModel(
                 event_id=new_event.id,
                 companions_count=package.companions_count,
+                has_shield=package.has_shield,
                 price=package.price,
             )
         )
@@ -214,7 +215,7 @@ async def list_events_service(
             "registration_end": ev.registration_end.isoformat(),
             "whatsapp_group_link": ev.whatsapp_group_link,
             "packages": [
-                {"companions_count": p.companions_count, "price": str(p.price)}
+                {"companions_count": p.companions_count, "has_shield": p.has_shield, "price": str(p.price)}
                 for p in ev.packages
             ],
             "created_at": ev.created_at.isoformat() if ev.created_at else None,
@@ -263,7 +264,7 @@ async def get_event_details_service(db: AsyncSession, event_id: int) -> dict:
         "registration_end": ev.registration_end.isoformat(),
         "whatsapp_group_link": ev.whatsapp_group_link,
         "packages": [
-            {"companions_count": p.companions_count, "price": str(p.price)}
+            {"companions_count": p.companions_count, "has_shield": p.has_shield, "price": str(p.price)}
             for p in ev.packages
         ],
         "created_at": ev.created_at.isoformat() if ev.created_at else None,
@@ -285,12 +286,14 @@ async def update_event_service(db: AsyncSession, event_id: int, data: EventUpdat
 
     update_data = data.model_dump(exclude_unset=True)
 
-    packages = update_data.pop("packages", None)
+    update_data.pop("packages", None)
+    packages = None if data.packages is None else [p.model_dump() for p in data.packages]
     if update_data.get("name") is not None and update_data["name"].lower() != (ev.name or "").lower():
         await _assert_name_free(db, update_data["name"], except_id=event_id)
     college_names = update_data.pop("college_names", None)
 
-    # FR-16: Package definitions are frozen once registration starts.
+    # FR-16: once registration starts the existing packages are frozen; new ones may only be added.
+    add_only = False
     if packages is not None:
         now = datetime.now(UTC)
         reg_start = ev.registration_start
@@ -298,10 +301,20 @@ async def update_event_service(db: AsyncSession, event_id: int, data: EventUpdat
             reg_start = reg_start.replace(tzinfo=UTC)
 
         if now >= reg_start:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="لا يمكن تعديل باقات التذاكر بعد بدء التسجيل."
-            )
+            add_only = True
+            current = (
+                await db.execute(
+                    select(EventTicketPackageModel).where(EventTicketPackageModel.event_id == event_id)
+                )
+            ).scalars().all()
+            sent = {(p["companions_count"], p["has_shield"]): p["price"] for p in packages}
+            if any(sent.get((p.companions_count, p.has_shield)) != p.price for p in current):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=messages.PACKAGES_ADD_ONLY,
+                )
+            kept = {(p.companions_count, p.has_shield) for p in current}
+            packages = [p for p in packages if (p["companions_count"], p["has_shield"]) not in kept]
 
     # Seat prefix is locked once the event has any allocated seat (FR-24 extension).
     if "seat_prefix" in update_data and update_data["seat_prefix"] != ev.seat_prefix:
@@ -410,16 +423,18 @@ async def update_event_service(db: AsyncSession, event_id: int, data: EventUpdat
         await db.flush()
 
     if packages is not None:
-        await db.execute(
-            delete(EventTicketPackageModel).where(
-                EventTicketPackageModel.event_id == event_id
+        if not add_only:
+            await db.execute(
+                delete(EventTicketPackageModel).where(
+                    EventTicketPackageModel.event_id == event_id
+                )
             )
-        )
         for package in packages:
             db.add(
                 EventTicketPackageModel(
                     event_id=event_id,
                     companions_count=package["companions_count"],
+                    has_shield=package["has_shield"],
                     price=package["price"],
                 )
             )

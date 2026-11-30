@@ -6,6 +6,8 @@ import AdminSidebar from '../../components/AdminSidebar';
 import { createAdminEvent, updateAdminEvent } from './hooks/useAdminEvents.js';
 import { ApiError, listColleges, listUniversityFiles, linkUniversityFile, adminBlob, downloadBlob } from '../../api/admin.js';
 import useFormDraft from '../../hooks/useFormDraft';
+import { buildPackagesPayload, nextCompanions } from '../../utils/packageForm';
+import { studentPackageTitle } from '../../utils/companions';
 import CollegeCatalogField from '../../components/CollegeCatalogField';
 import { BATCH_BADGE } from '../../config/brand';
 import { cleanServerMessage } from '../../utils/cleanServerMessage.js';
@@ -30,12 +32,13 @@ function clearCeremonyDrafts() {
   }
 }
 
-/* باقات المرافقين: كل بند = { id, companions (عدد المرافقين), price (السعر كنص) } */
+/* الباقات: كل بند = { id, companions (عدد المرافقين), shield (مع درع), price (السعر كنص), saved } */
 const newPackageId = () => `pkg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
 const makePackage = (companions = '2', price = '') => ({
   id: newPackageId(),
   companions,
+  shield: false,
   price,
 });
 
@@ -46,7 +49,7 @@ const FIELD_ERROR_KEYS = new Set([
   'college_names', 'colleges', 'whatsapp_group_link', 'packages', 'companions_count', 'price',
 ]);
 
-const FALLBACK_PACKAGE ={ id: 'pkg-fallback', companions: '2', price: '' };
+const FALLBACK_PACKAGE = { id: 'pkg-fallback', companions: '2', shield: false, price: '' };
 
 /* مقارنة مجموعتَي معرّفات بغض النظر عن الترتيب */
 const sameIdSet = (a, b) => {
@@ -64,6 +67,9 @@ const toLocalPackages = (list) => {
     .map((p) => ({
       id: p.id || newPackageId(),
       companions: String(p.companions ?? p.companions_count ?? ''),
+      shield: Boolean(p.shield ?? p.has_shield),
+      saved: Boolean(p.saved),
+      savedPrice: p.savedPrice,
       price: p.price != null && p.price !== '' ? String(p.price) : '',
     }));
   return items.length ? items : [makePackage()];
@@ -253,16 +259,14 @@ export default function AdminAddCeremony({
   const windowIssues = windowErrors({ ceremony: ceremonyDate, start: startLocal, end: endLocal });
   const dateErr = (key) => windowIssues[key] || errFor(key);
 
-  // الباقات مقفلة بعد بدء التسجيل (نفس قيد الخادم FR-16)
+  // بعد بدء التسجيل تُقفل الباقات المحفوظة، وتبقى إضافة باقة جديدة ممكنة (نفس قيد الخادم FR-16)
   const packagesLocked = isEdit && registrationStarted;
+  const rowLocked = (pkg) => packagesLocked && Boolean(pkg.saved);
 
   const addPackage = () => {
     setPackages((prev) => {
       const list = Array.isArray(prev) && prev.length > 0 ? prev : [FALLBACK_PACKAGE];
-      const used = new Set(list.map((p) => Number(p.companions)));
-      let next = 2;
-      while (used.has(next) && next < 10) next += 1;
-      return [...list, makePackage(String(Math.min(next, 10)))];
+      return [...list, makePackage(nextCompanions(list))];
     });
   };
 
@@ -281,35 +285,8 @@ export default function AdminAddCeremony({
     });
   };
 
-  // التحقق من الباقات قبل الإرسال (نفس قيود الخادم: من ٢ إلى ١٠ مرافقين بدون تكرار)
-  const packagesPayload = () => {
-    const list = packageList;
-    const errors = [];
-    const seen = new Set();
-    if (list.length === 0) {
-      errors.push('لازم تضيف باقة مرافقين واحدة على الأقل.');
-    }
-    list.forEach((p, index) => {
-      const count = Number(p.companions);
-      if (!Number.isInteger(count) || count < 2 || count > 10) {
-        errors.push(`الباقة ${index + 1}: عدد المرافقين لازم يكون بين ٢ و ١٠.`);
-      } else if (seen.has(count)) {
-        errors.push(`الباقة ${index + 1}: عدد المرافقين مكرّر (${count}).`);
-      } else {
-        seen.add(count);
-      }
-      if (priceToNum(p.price) < 0) {
-        errors.push(`الباقة ${index + 1}: السعر ما بيقبل قيمة سالبة.`);
-      }
-    });
-    return {
-      errors,
-      payload: list.map((p) => ({
-        companions_count: Number(p.companions),
-        price: priceToNum(p.price),
-      })),
-    };
-  };
+  // التحقق من الباقات قبل الإرسال (نفس قيود الخادم)
+  const packagesPayload = () => buildPackagesPayload(packageList, priceToNum, { locked: packagesLocked });
 
   // ربط ملف بيانات خريجين بالحفل: الملف ممكن يكون مرتبط بحفل تاني، فبنأكد قبل النقل
   const confirmReassign = (file) => {
@@ -467,8 +444,8 @@ export default function AdminAddCeremony({
       let result;
       if (isEdit) {
         const payload = { ...base };
-        // الباقات لا تُعدَّل بعد بدء التسجيل (الخادم يرفض الطلب عندها)
-        if (!packagesLocked) payload.packages = pkgPayload;
+        // بعد بدء التسجيل نرسل الباقات فقط عند وجود باقة جديدة (الخادم يقبل الإضافة فقط)
+        if (!packagesLocked || packageList.some((p) => !p.saved)) payload.packages = pkgPayload;
         // نرسل الكليات فقط إذا تغيّرت القائمة، حتى ما نلمسها بطلب لا يخصها
         if (collegesChanged) payload.college_names = collegeNames;
         result = await updateAdminEvent(eventId, payload);
@@ -804,7 +781,7 @@ export default function AdminAddCeremony({
                     <span>تسعير باقات التذاكر</span>
                   </h4>
                   <p className="add-cer-hint" style={{ marginTop: '2px' }}>
-                    حدّد عدد المرافقين وسعر كل باقة، وتظهر الباقة للطالب أثناء الحجز.
+                    حدّد عدد المرافقين وخيار الدرع وسعر كل باقة. كل الباقات تشمل روب التخرج وشهادة الحفل.
                   </p>
                 </div>
                 <span className="add-cer-currency">العملة: ليرة سورية (ل.س)</span>
@@ -816,7 +793,7 @@ export default function AdminAddCeremony({
                     <div className="add-cer-pkg-head">
                       <div className="add-cer-pkg-title">
                         <span className="add-cer-symbol" style={{ color: '#124d44' }}>confirmation_number</span>
-                        <span>مرافقين</span>
+                        <span>{studentPackageTitle(pkg.companions || 0, pkg.shield)}</span>
                       </div>
                       <div className="add-cer-pkg-actions">
                         <span className="add-cer-pkg-badge green">{`باقة ${index + 1}`}</span>
@@ -827,7 +804,7 @@ export default function AdminAddCeremony({
                             onClick={() => removePackage(pkg.id)}
                             aria-label="حذف الباقة"
                             title="حذف الباقة"
-                            disabled={packagesLocked}
+                            disabled={rowLocked(pkg)}
                           >
                             <span className="add-cer-symbol" style={{ fontSize: '16px' }}>close</span>
                           </button>
@@ -836,9 +813,8 @@ export default function AdminAddCeremony({
                           type="button"
                           className="add-cer-pkg-icon-btn add"
                           onClick={addPackage}
-                          aria-label="إضافة باقة مرافقين"
-                          title="إضافة باقة مرافقين"
-                          disabled={packagesLocked}
+                          aria-label="إضافة باقة"
+                          title="إضافة باقة"
                         >
                           <span className="add-cer-symbol" style={{ fontSize: '16px' }}>add</span>
                         </button>
@@ -853,7 +829,7 @@ export default function AdminAddCeremony({
                         <input
                           id={`pkg-companions-${pkg.id}`}
                           type="number"
-                          min="2"
+                          min="0"
                           max="10"
                           step="1"
                           inputMode="numeric"
@@ -861,7 +837,7 @@ export default function AdminAddCeremony({
                           value={pkg.companions}
                           onChange={(e) => updatePackage(pkg.id, 'companions', e.target.value)}
                           placeholder="2"
-                          disabled={packagesLocked}
+                          disabled={rowLocked(pkg)}
                           required
                         />
                       </div>
@@ -879,7 +855,7 @@ export default function AdminAddCeremony({
                             value={pkg.price}
                             onChange={(e) => updatePackage(pkg.id, 'price', e.target.value)}
                             placeholder="مثال: 125,000"
-                            disabled={packagesLocked}
+                            disabled={rowLocked(pkg)}
                             required
                           />
                           <span className="add-cer-price-unit">ل.س</span>
@@ -887,7 +863,22 @@ export default function AdminAddCeremony({
                       </div>
                     </div>
 
-                    <p className="add-cer-hint">تشمل روب التخرج + شهادة الحفل + دخول المرافقين إلى المدرج.</p>
+                    <div className="add-cer-field-group">
+                      <label className="add-cer-label" htmlFor={`pkg-shield-${pkg.id}`}>
+                        الدرع
+                      </label>
+                      <select
+                        id={`pkg-shield-${pkg.id}`}
+                        className="add-cer-input"
+                        value={pkg.shield ? 'with' : 'without'}
+                        onChange={(e) => updatePackage(pkg.id, 'shield', e.target.value === 'with')}
+                        disabled={rowLocked(pkg)}
+                      >
+                        <option value="without">بدون درع</option>
+                        <option value="with">تشمل الدرع</option>
+                      </select>
+                    </div>
+                    {rowLocked(pkg) && <p className="add-cer-hint">باقة محفوظة: لا تتغيّر بعد بدء التسجيل.</p>}
                   </div>
                 ))}
               </div>
@@ -895,7 +886,7 @@ export default function AdminAddCeremony({
               {packagesLocked && (
                 <span className="add-cer-warn-pill">
                   <span className="add-cer-symbol">warning</span>
-                  <span>ملاحظة: ما بيتغيّر بعد بدء التسجيل</span>
+                  <span>بدأ التسجيل: يمكنك إضافة باقات جديدة فقط، والإضافة نهائية بعد الحفظ</span>
                 </span>
               )}
 

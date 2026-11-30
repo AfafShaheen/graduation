@@ -102,8 +102,15 @@ def _validate_seat_prefix(value: Optional[str]) -> Optional[str]:
 
 
 class PackageItem(BaseModel):
-    companions_count: int = Field(..., ge=2, le=10)
+    companions_count: int = Field(..., ge=0, le=10)
+    has_shield: bool = True
     price: Decimal = Field(..., ge=Decimal("0.00"))
+
+
+def _unique_packages(packages) -> None:
+    keys = [(p.companions_count, p.has_shield) for p in packages or []]
+    if len(keys) != len(set(keys)):
+        raise ValueError("لا يمكن تكرار باقة بنفس عدد المرافقين ونفس خيار الدرع.")
 
 class EventCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=255)
@@ -144,9 +151,7 @@ class EventCreate(BaseModel):
         return self
     @model_validator(mode="after")
     def validate_packages(self) -> "EventCreate":
-        counts = [p.companions_count for p in self.packages]
-        if len(counts) != len(set(counts)):
-            raise ValueError("لا يمكن تكرار عدد المرافقين في الباقات.")
+        _unique_packages(self.packages)
         return self
 
 class EventUpdate(BaseModel):
@@ -159,6 +164,11 @@ class EventUpdate(BaseModel):
     whatsapp_group_link: Optional[str] = None
     packages: Optional[List[PackageItem]] = None
     college_names: Optional[List[str]] = Field(None, min_length=1)
+
+    @model_validator(mode="after")
+    def validate_packages(self) -> "EventUpdate":
+        _unique_packages(self.packages)
+        return self
 
     @field_validator("name")
     @classmethod

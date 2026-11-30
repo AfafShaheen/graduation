@@ -4,6 +4,7 @@ import { NO_REFUND_TEXT } from '../../config/graduateTexts';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import '../../style/SelectTicket.css';
+import { packageKey, studentPackageTitle } from '../../utils/companions';
 import '../../style/BrandHeader.css';
 import { getTicketOptions, selectTicket } from '../../api/graduate';
 import { getGraduateToken } from '../../api/session';
@@ -20,18 +21,24 @@ const companionsText = (n, afterPreposition = false) => {
   return `${n.toLocaleString('en-US')} مرافقاً`;
 };
 
-/* الباك يرجّع باقات الحفل: [{ companions_count, price }].
-   عدد المرافقين فريد ضمن الحفل، فنستخدمه كمعرّف للبطاقة وكقيمة الإرسال. */
+/* الباك يرجّع باقات الحفل: [{ companions_count, has_shield, price }].
+   الباقة يعرّفها عدد المرافقين مع خيار الدرع. */
 const buildOption = (o) => {
   const n = Number(o.companions_count);
+  const shield = Boolean(o.has_shield);
   return {
-    id: n,
-    title: `تذكرة الخريج + ${companionsText(n)}`,
+    id: packageKey(n, shield),
+    companions: n,
+    shield,
+    title: studentPackageTitle(n, shield),
     price: o.price,
     features: [
-      { icon: n > 2 ? 'groups' : 'group', text: `عدد الحضور: الخريج + ${companionsText(n)}` },
+      { icon: n > 2 ? 'groups' : n > 0 ? 'group' : 'person', text: n > 0 ? `عدد الحضور: الخريج + ${companionsText(n)}` : 'عدد الحضور: الخريج فقط' },
+      { icon: 'check', text: 'روب التخرج' },
+      { icon: 'check', text: 'شهادة الحفل' },
+      shield ? { icon: 'check', text: 'درع' } : { icon: 'close', text: 'لا تشمل الدرع', missing: true },
     ],
-    description: `دخول الخريج إلى حفل التخرج مع ${companionsText(n, true)}`,
+    description: n > 0 ? `دخول الخريج إلى حفل التخرج مع ${companionsText(n, true)}` : 'دخول الخريج إلى حفل التخرج بدون مرافقين',
   };
 };
 
@@ -67,12 +74,14 @@ export default function SelectTicket() {
       const result = await getTicketOptions(accessValue);
       setData(result);
       setSelectedType((prev) => {
-        const counts = (result.options || []).map((o) => Number(o.companions_count));
-        if (prev != null && counts.includes(prev)) return prev;
+        const keys = (result.options || []).map((o) => packageKey(o.companions_count, o.has_shield));
+        if (prev != null && keys.includes(prev)) return prev;
         /* الباقة المختارة سابقاً (إن رجّعها الباك) بدل أول باقة */
-        const current = Number(result.selected_companions_count);
-        if (counts.includes(current)) return current;
-        return counts.length ? counts[0] : null;
+        if (result.selected_companions_count != null) {
+          const current = packageKey(result.selected_companions_count, result.selected_has_shield);
+          if (keys.includes(current)) return current;
+        }
+        return keys.length ? keys[0] : null;
       });
     } catch (err) {
       setError(err?.message || 'تعذّر تحميل باقات التذاكر، حاول لاحقاً.');
@@ -95,10 +104,11 @@ export default function SelectTicket() {
     setSubmitting(true);
     setActionError('');
     try {
-      await selectTicket({ companions_count: selectedType, confirm: true }, accessValue);
+      const chosen = options.find((o) => o.id === selectedType);
+      await selectTicket({ companions_count: chosen.companions, has_shield: chosen.shield, confirm: true }, accessValue);
       navigate('/payment');
     } catch (err) {
-      if (err?.status === 409) {
+      if (err?.status === 409 || err?.status === 400) {
         setActionError(err?.message || 'تعذّر تأكيد الاختيار.');
         await load();
       } else {
@@ -203,7 +213,7 @@ export default function SelectTicket() {
 
                   <ul className="st-features-list">
                     {option.features.map((f) => (
-                      <li className="st-feature-item" key={f.text}>
+                      <li className={`st-feature-item${f.missing ? ' st-missing' : ''}`} key={f.text}>
                         <span className="st-symbol st-feature-icon">{f.icon}</span>
                         <span>{f.text}</span>
                       </li>

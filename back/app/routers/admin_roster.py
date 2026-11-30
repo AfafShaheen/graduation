@@ -20,7 +20,8 @@ TopRank = Literal["none", "any", "1", "2", "3"]
 Ticket = Literal["none", "awaiting_payment", "processing", "confirmed", "rejected"]
 Payment = Literal["none", "pending", "confirmed", "rejected", "mismatch"]
 Entry = Literal["entered", "not_entered"]
-TicketType = Literal["two", "three"]
+TicketType = Literal["none", "one", "two", "three"]
+Shield = Literal["with", "without"]
 
 
 @router.get("/roster", response_model=RosterResponse, status_code=status.HTTP_200_OK)
@@ -35,6 +36,7 @@ async def get_roster(
     payment: Payment | None = Query(None),
     entry: Entry | None = Query(None),
     ticket_type: TicketType | None = Query(None),
+    shield: Shield | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
@@ -51,6 +53,7 @@ async def get_roster(
         payment=payment,
         entry=entry,
         ticket_type=ticket_type,
+        shield=shield,
     )
     return await list_roster(db, filters, skip, limit)
 
@@ -67,6 +70,7 @@ async def export_roster_xlsx(
     payment: Payment | None = Query(None),
     entry: Entry | None = Query(None),
     ticket_type: TicketType | None = Query(None),
+    shield: Shield | None = Query(None),
     db: AsyncSession = Depends(get_db),
     admin: dict = Depends(get_current_admin),
 ):
@@ -81,6 +85,7 @@ async def export_roster_xlsx(
         payment=payment,
         entry=entry,
         ticket_type=ticket_type,
+        shield=shield,
     )
     content, filename = await export_roster(db, filters, admin)
     return Response(

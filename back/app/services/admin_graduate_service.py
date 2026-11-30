@@ -211,6 +211,7 @@ async def get_graduate_full_details_service(db: AsyncSession, graduate_id: int) 
                 "status": t.status,
                 "price": str(t.price),
                 "companions_count": t.companions_count,
+                "has_shield": t.has_shield,
                 "rejection_reason": t.rejection_reason,
                 "confirmed_at": t.confirmed_at.isoformat() if t.confirmed_at else None,
                 "created_at": t.created_at.isoformat() if t.created_at else None,
@@ -433,7 +434,8 @@ async def verify_email_service(db: AsyncSession, graduate_id: int, admin: dict) 
     ).scalars().all()
     now = datetime.now(UTC)
     for otp_row in otp_rows:
-        otp_row.used_at = now
+        # chk_otp_used_expired: a code cannot be marked used after it expired
+        otp_row.used_at = min(now, otp_row.expires_at)
         db.add(otp_row)
     await reset_redis_failed_attempts(str(graduate_id))
 

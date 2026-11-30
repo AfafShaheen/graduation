@@ -24,6 +24,16 @@ export function serverErrorMessage(status) {
   return null;
 }
 
+// A successful status with a web page instead of data: the hosting's bot protection (or a proxy)
+// answered in the server's place. Taking it as an empty answer left screens blank without a word.
+export const BLOCKED_ANSWER_TEXT = 'لم يصل رد صحيح من الخادم. حدّث الصفحة ثم أعد المحاولة.';
+
+function assertNotWebPage(response) {
+  if (response.ok && (response.headers.get('content-type') || '').includes('text/html')) {
+    throw new ApiError(503, BLOCKED_ANSWER_TEXT);
+  }
+}
+
 // Sub-path deploy (cPanel): with VITE_BASE_PATH=/graduation/ the app lives under
 // /graduation/, so absolute paths must be prefixed. Default base '/' keeps the
 // root-path behaviour unchanged.
@@ -169,6 +179,8 @@ async function performRefresh(path, token) {
     throw new ApiError(response.status, "تعذّر تجديد الجلسة، حاول لاحقاً.");
   }
 
+  assertNotWebPage(response); // a hiccup: the session stays
+
   let blob = null;
   try {
     blob = await response.json();
@@ -273,6 +285,8 @@ export async function request(path, { method = "GET", body = null, token = null 
     isMultipart ? LONG_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
   );
 
+  assertNotWebPage(response);
+
   let data = null;
   const contentType = response.headers.get("content-type");
   if (contentType && contentType.includes("application/json")) {
@@ -322,6 +336,7 @@ export async function request(path, { method = "GET", body = null, token = null 
       }
       const retryResponse = await refreshAndRetry(path, token, url, config);
       if (retryResponse && retryResponse.ok) {
+        assertNotWebPage(retryResponse);
         const retryType = retryResponse.headers.get("content-type");
         if (retryType && retryType.includes("application/json")) {
           try {
@@ -354,6 +369,8 @@ export async function requestBlob(path, { token } = {}) {
 
   const response = await fetchWithTimeout(url, { headers }, LONG_REQUEST_TIMEOUT_MS);
 
+  assertNotWebPage(response);
+
   if (!response.ok) {
     let errorMessage = "فشل تنزيل الملف.";
     const contentType = response.headers.get("content-type");
@@ -379,6 +396,7 @@ export async function requestBlob(path, { token } = {}) {
       }
       const retryResponse = await refreshAndRetry(path, token, url, { headers });
       if (retryResponse && retryResponse.ok) {
+        assertNotWebPage(retryResponse);
         const retryDisposition = retryResponse.headers.get("Content-Disposition") || "";
         let retryFilename = "download";
         const retryMatch = retryDisposition.match(/filename="?([^"]+)"?/);

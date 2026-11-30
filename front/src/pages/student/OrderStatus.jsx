@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import '../../style/OrderStatus.css';
 import '../../style/BrandHeader.css';
 import useMyTicket from '../../hooks/useMyTicket';
-import { companionsLabel } from '../../utils/companions';
+import { studentPackageTitle } from '../../utils/companions';
 import GraduateFooter from '../../components/GraduateFooter';
 import { QR_REQUIRED_TEXT, GROUP_TEXT } from '../../config/graduateTexts';
 import { routeForTicket, ORDER_POLL_MS } from '../../utils/ticketRoute';
@@ -158,7 +158,7 @@ export default function OrderStatus() {
                       نوع التذكرة:
                     </span>
                     <span className="os-meta-val">
-                      {ticket?.companions_count != null ? companionsLabel(ticket.companions_count) : '—'}
+                      {ticket?.companions_count != null ? studentPackageTitle(ticket.companions_count, ticket.has_shield) : '—'}
                     </span>
                   </div>
 

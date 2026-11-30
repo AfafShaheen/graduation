@@ -1353,9 +1353,14 @@
         "properties": {
           "companions_count": {
             "maximum": 10.0,
-            "minimum": 2.0,
+            "minimum": 0.0,
             "title": "Companions Count",
             "type": "integer"
+          },
+          "has_shield": {
+            "default": true,
+            "title": "Has Shield",
+            "type": "boolean"
           },
           "price": {
             "anyOf": [
@@ -1381,9 +1386,14 @@
         "properties": {
           "companions_count": {
             "maximum": 10.0,
-            "minimum": 2.0,
+            "minimum": 0.0,
             "title": "Companions Count",
             "type": "integer"
+          },
+          "has_shield": {
+            "default": true,
+            "title": "Has Shield",
+            "type": "boolean"
           },
           "price": {
             "title": "Price",
@@ -1413,6 +1423,14 @@
           "amount": {
             "title": "Amount",
             "type": "string"
+          },
+          "companions_count": {
+            "title": "Companions Count",
+            "type": "integer"
+          },
+          "has_shield": {
+            "title": "Has Shield",
+            "type": "boolean"
           },
           "note_instruction": {
             "title": "Note Instruction",
@@ -1454,6 +1472,8 @@
         },
         "required": [
           "amount",
+          "companions_count",
+          "has_shield",
           "note_instruction"
         ],
         "title": "PaymentInfoResponse",
@@ -2031,6 +2051,10 @@
             "title": "Companions Count",
             "type": "integer"
           },
+          "has_shield": {
+            "title": "Has Shield",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -2070,6 +2094,7 @@
           "id",
           "status",
           "companions_count",
+          "has_shield",
           "type"
         ],
         "title": "RosterTicket",
@@ -2358,6 +2383,10 @@
             "title": "Companions Count",
             "type": "integer"
           },
+          "has_shield": {
+            "title": "Has Shield",
+            "type": "boolean"
+          },
           "price": {
             "title": "Price",
             "type": "string"
@@ -2365,6 +2394,7 @@
         },
         "required": [
           "companions_count",
+          "has_shield",
           "price"
         ],
         "title": "TicketOption",
@@ -2408,6 +2438,17 @@
               }
             ],
             "title": "Selected Companions Count"
+          },
+          "selected_has_shield": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Has Shield"
           }
         },
         "required": [
@@ -2425,7 +2466,7 @@
         "properties": {
           "companions_count": {
             "maximum": 10.0,
-            "minimum": 2.0,
+            "minimum": 0.0,
             "title": "Companions Count",
             "type": "integer"
           },
@@ -2433,6 +2474,17 @@
             "default": false,
             "title": "Confirm",
             "type": "boolean"
+          },
+          "has_shield": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Shield"
           }
         },
         "required": [
@@ -2474,6 +2526,10 @@
             "title": "Created At",
             "type": "string"
           },
+          "has_shield": {
+            "title": "Has Shield",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -2501,6 +2557,7 @@
           "id",
           "status",
           "companions_count",
+          "has_shield",
           "price",
           "created_at"
         ],
@@ -5491,11 +5548,11 @@
               "anyOf": [
                 {
                   "enum": [
-                    "none",
-                    "any",
                     "1",
                     "2",
-                    "3"
+                    "3",
+                    "any",
+                    "none"
                   ],
                   "type": "string"
                 },
@@ -5580,6 +5637,8 @@
               "anyOf": [
                 {
                   "enum": [
+                    "none",
+                    "one",
                     "two",
                     "three"
                   ],
@@ -5590,6 +5649,26 @@
                 }
               ],
               "title": "Ticket Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "shield",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "with",
+                    "without"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Shield"
             }
           },
           {
@@ -5747,11 +5826,11 @@
               "anyOf": [
                 {
                   "enum": [
-                    "none",
-                    "any",
                     "1",
                     "2",
-                    "3"
+                    "3",
+                    "any",
+                    "none"
                   ],
                   "type": "string"
                 },
@@ -5836,6 +5915,8 @@
               "anyOf": [
                 {
                   "enum": [
+                    "none",
+                    "one",
                     "two",
                     "three"
                   ],
@@ -5846,6 +5927,26 @@
                 }
               ],
               "title": "Ticket Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "shield",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "with",
+                    "without"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Shield"
             }
           }
         ],

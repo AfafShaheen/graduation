@@ -1,3 +1,4 @@
+import { studentPackageTitle } from '../../utils/companions';
 import StageHeader from '../../components/StageHeader';
 import { PAYMENT_WARNING_TEXT } from '../../config/stageTexts';
 import { PAYMENT_STEPS } from '../../config/paymentSteps';
@@ -341,6 +342,9 @@ export default function ShamCashPayment({ onBack }) {
               </div>
 
 
+              {info.companions_count != null && (
+                <p className="sc-package">باقتك: <strong>{studentPackageTitle(info.companions_count, info.has_shield)}</strong></p>
+              )}
               <div className="sc-amount-banner">
                 <span className="sc-amount-label">المبلغ المطلوب:</span>
                 <span className="sc-amount-value">{Number(amountValue).toLocaleString('en-US')} ل.س</span>

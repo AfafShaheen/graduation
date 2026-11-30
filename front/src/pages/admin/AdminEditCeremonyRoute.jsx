@@ -81,7 +81,10 @@ export default function AdminEditCeremonyRoute({
       ? event.packages.map((p, index) => ({
           id: `pkg-${index}`,
           companions: String(p.companions_count ?? ''),
+          shield: Boolean(p.has_shield),
           price: fmtPrice(p.price),
+          saved: true,
+          savedPrice: p.price,
         }))
       : [],
     collegeNames: Array.isArray(event.colleges)

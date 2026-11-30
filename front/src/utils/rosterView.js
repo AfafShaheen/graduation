@@ -6,6 +6,7 @@ import {
   PAYMENT_OPTIONS,
   ENTRY_OPTIONS,
   TICKET_TYPE_OPTIONS,
+  SHIELD_OPTIONS,
 } from './roster.js';
 
 // ----------------------------------------------------------------- quick status chips
@@ -42,6 +43,7 @@ export const EXTRA_FILTERS = [
   { key: 'payment', label: 'الدفع', options: PAYMENT_OPTIONS },
   { key: 'entry', label: 'الدخول', options: ENTRY_OPTIONS },
   { key: 'ticketType', label: 'نوع التذكرة', options: TICKET_TYPE_OPTIONS },
+  { key: 'shield', label: 'الدرع', options: SHIELD_OPTIONS },
 ];
 
 // Extra filters that are set. registration/ticket only count when they are not a quick chip.

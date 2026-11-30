@@ -14,7 +14,7 @@ from app.core import messages
 import secrets
 
 from app.core.secret_box import decrypt_text, encrypt_text
-from app.core.security import get_password_hash
+from app.core.security import hash_password_async
 from app.services import refresh_token_service as refresh_store
 from app.models.event import EventModel
 from app.models.scanner import ScannerModel
@@ -71,7 +71,7 @@ async def create_scanner_service(
 
     scanner = ScannerModel(
         username=data.username,
-        password_hash=get_password_hash(data.password),
+        password_hash=await hash_password_async(data.password),
         password_enc=encrypt_text(data.password),
         created_by_admin_id=admin["admin_id"],
         event_id=data.event_id,
@@ -127,7 +127,7 @@ async def reset_scanner_password_service(
             status_code=status.HTTP_404_NOT_FOUND, detail=messages.SCANNER_NOT_FOUND
         )
     password = new_password or generate_scanner_password()
-    scanner.password_hash = get_password_hash(password)
+    scanner.password_hash = await hash_password_async(password)
     scanner.password_enc = encrypt_text(password)
     db.add(scanner)
     await db.flush()

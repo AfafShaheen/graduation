@@ -1,3 +1,4 @@
+import { studentPackageTitle } from '../../utils/companions';
 import StageHeader from '../../components/StageHeader';
 import { TICKET_DAY_POINTS } from '../../config/stageTexts';
 import VolunteerQuestionsCard from '../../components/VolunteerQuestionsCard';
@@ -212,6 +213,15 @@ export default function MyTicket() {
                   <span className="tk-meta-value">{universityId}</span>
                 </div>
               </div>
+
+              {ticket?.companions_count != null && (
+                <div className="tk-meta-row">
+                  <div className="tk-meta-col">
+                    <span className="tk-meta-label">الباقة</span>
+                    <span className="tk-meta-value">{studentPackageTitle(ticket.companions_count, ticket.has_shield)}</span>
+                  </div>
+                </div>
+              )}
 
               {(eventDateText || eventTimeText) && (
                 <div className="tk-meta-row">

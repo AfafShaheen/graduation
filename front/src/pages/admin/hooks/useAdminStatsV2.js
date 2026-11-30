@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { adminRequest, ApiError } from '../../../api/admin.js';
+import { sharedStatsRequest } from '../../../utils/statsRequest.js';
 
 export const STATS_POLL_MS = 30000; // the server keeps the answer for 30 s, so this is cheap
 export const STATS_POLL_EVENT_DAY_MS = 10000; // on a ceremony day the entry numbers move fast
@@ -16,9 +17,7 @@ export function useAdminStatsV2(eventId) {
       const id = ++latest.current;
       setState((s) => ({ ...s, refreshing: true, loading: s.data ? s.loading : true, error: silent ? s.error : '' }));
       try {
-        const data = await adminRequest('/api/admin/stats/v2', {
-          query: eventId ? { event_id: eventId } : null,
-        });
+        const data = await sharedStatsRequest(adminRequest, eventId);
         if (latest.current === id) {
           setState({ data, loading: false, refreshing: false, error: '', updatedAt: new Date() });
         }

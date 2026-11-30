@@ -98,11 +98,17 @@
   "packages": [
     {
       "companions_count": 2,
-      "tickets": 1
+      "has_shield": true,
+      "tickets": 1,
+      "processing": 1,
+      "unpaid": 3
     },
     {
       "companions_count": 3,
-      "tickets": 1
+      "has_shield": true,
+      "tickets": 1,
+      "processing": 1,
+      "unpaid": 0
     }
   ],
   "timeline": [

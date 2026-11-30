@@ -17,10 +17,9 @@ from sqlalchemy.exc import IntegrityError
 from app.core import messages
 from app.core.redis import redis_client
 from app.core.names import clean_typed_name, name_key, normalize_arabic as _normalize_arabic
-from app.core.security import secret_key, create_verification_token
+from app.core.security import hash_password_async, secret_key, create_verification_token
 from app.services.settings_service import get_setting, CONTACT_PHONE
 from app.services.registration_window import get_college_event, ensure_registration_open
-import bcrypt
 import re
 from jose import jwt, JWTError
 import logging
@@ -367,7 +366,8 @@ async def register_step2_service(db: AsyncSession, data: RegisterStep2Request) -
             detail=await _email_already_used(db)
         )
 
-    password_hash = bcrypt.hashpw(data.password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    await db.commit()  # only reads so far: the connection is not held while the password is hashed
+    password_hash = await hash_password_async(data.password)
 
     new_graduate = GraduateModel(
         full_name=full_name,

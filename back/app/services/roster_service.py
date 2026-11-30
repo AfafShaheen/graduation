@@ -16,6 +16,8 @@ otherwise the dense rank of the GPA inside (event, college, major).
 """
 from __future__ import annotations
 
+import asyncio
+
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -54,7 +56,8 @@ _TICKET_STATUS = {
     "confirmed": TicketStatusEnum.CONFIRMED,
     "rejected": TicketStatusEnum.REJECTED,
 }
-_TICKET_TYPE_COMPANIONS = {"two": 2, "three": 3}
+_TICKET_TYPE_COMPANIONS = {"none": 0, "one": 1, "two": 2, "three": 3}
+_TICKET_TYPE_NAMES = {count: name for name, count in _TICKET_TYPE_COMPANIONS.items()}
 
 REGISTRATION_LABELS = {
     "not_registered": "لم يسجّل بعد",
@@ -99,6 +102,7 @@ _EXPORT_HEADERS = (
     "الدخول",
     "وقت الدخول",
     "طريقة الدخول",
+    "الدرع",
 )
 
 
@@ -115,7 +119,8 @@ class RosterFilters:
     ticket: str | None = None  # none | awaiting_payment | processing | confirmed | rejected
     payment: str | None = None  # none | pending | confirmed | rejected | mismatch
     entry: str | None = None  # entered | not_entered
-    ticket_type: str | None = None  # two | three
+    ticket_type: str | None = None  # none | one | two | three (companions)
+    shield: str | None = None  # with | without
 
 
 class _Parts:
@@ -247,6 +252,10 @@ def _conditions(f: RosterFilters, parts: _Parts) -> List[Any]:
 
     if f.ticket_type in _TICKET_TYPE_COMPANIONS:
         conds.append(TicketModel.companions_count == _TICKET_TYPE_COMPANIONS[f.ticket_type])
+    if f.shield == "with":
+        conds.append(TicketModel.has_shield.is_(True))
+    elif f.shield == "without":
+        conds.append(TicketModel.has_shield.is_(False))
 
     return conds
 
@@ -265,6 +274,7 @@ def _select_columns(parts: _Parts):
         TicketModel.id.label("ticket_id"),
         TicketModel.status.label("ticket_status"),
         TicketModel.companions_count.label("companions_count"),
+        TicketModel.has_shield.label("has_shield"),
         TicketModel.price.label("ticket_price"),
         TicketModel.seat_start.label("seat_start"),
         parts.pay.id.label("payment_id"),
@@ -318,7 +328,8 @@ def _item(row) -> Dict[str, Any]:
             "id": row.ticket_id,
             "status": row.ticket_status.value,
             "companions_count": row.companions_count,
-            "type": {2: "two", 3: "three"}.get(row.companions_count, str(row.companions_count)),
+            "has_shield": row.has_shield,
+            "type": _TICKET_TYPE_NAMES.get(row.companions_count, str(row.companions_count)),
             "price": _money(row.ticket_price),
             "seat": seat["range"] if seat else None,
         }
@@ -435,69 +446,73 @@ async def export_roster(
         stmt = stmt.where(*conds)
     rows = (await db.execute(_ordered(stmt))).all()
 
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "قائمة الخريجين"
-    ws.sheet_view.rightToLeft = True
+    def build_workbook() -> bytes:  # CPU work: runs on a worker thread, see below
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "قائمة الخريجين"
+        ws.sheet_view.rightToLeft = True
 
-    for col_idx, header in enumerate(_EXPORT_HEADERS, start=1):
-        cell = ws.cell(row=1, column=col_idx)
-        cell.value = header
-        cell.data_type = "s"
-        cell.font = Font(bold=True)
-        cell.alignment = Alignment(horizontal="right", vertical="center")
+        for col_idx, header in enumerate(_EXPORT_HEADERS, start=1):
+            cell = ws.cell(row=1, column=col_idx)
+            cell.value = header
+            cell.data_type = "s"
+            cell.font = Font(bold=True)
+            cell.alignment = Alignment(horizontal="right", vertical="center")
 
-    for row_idx, row in enumerate(rows, start=2):
-        item = _item(row)
-        ticket = item["ticket"]
-        pay = item["payment"]
-        entry = item["entry"]
-        reg = item["registration"]
-        eff = int(row.eff_top or 0)
+        for row_idx, row in enumerate(rows, start=2):
+            item = _item(row)
+            ticket = item["ticket"]
+            pay = item["payment"]
+            entry = item["entry"]
+            reg = item["registration"]
+            eff = int(row.eff_top or 0)
 
-        _string_cell(ws, row_idx, 1, item["event_name"])
-        _string_cell(ws, row_idx, 2, item["file_name"])
-        _string_cell(ws, row_idx, 3, item["full_name"])
-        _string_cell(ws, row_idx, 4, item["university_id"])
-        _string_cell(ws, row_idx, 5, item["father_name"])
-        _string_cell(ws, row_idx, 6, item["mother_name"])
-        _string_cell(ws, row_idx, 7, item["gender"])
-        _string_cell(ws, row_idx, 8, item["college_name"])
-        _string_cell(ws, row_idx, 9, item["major_name"])
-        _string_cell(ws, row_idx, 10, _top_label(eff))
-        _string_cell(ws, row_idx, 11, REGISTRATION_LABELS[reg["state"]])
-        _string_cell(ws, row_idx, 12, reg["email"])
-        _string_cell(
-            ws,
-            row_idx,
-            13,
-            "" if reg["email_verified"] is None else ("نعم" if reg["email_verified"] else "لا"),
-        )
-        _string_cell(
-            ws,
-            row_idx,
-            14,
-            TICKET_LABELS[row.ticket_status] if ticket else "لا توجد تذكرة",
-        )
-        _number_cell(ws, row_idx, 15, ticket["companions_count"] if ticket else None)
-        _string_cell(ws, row_idx, 16, ticket["seat"] if ticket else "")
-        _string_cell(ws, row_idx, 17, PAYMENT_LABELS[pay["state"]])
-        _number_cell(ws, row_idx, 18, pay["amount"])
-        _number_cell(ws, row_idx, 19, ticket["price"] if ticket else None)
-        _string_cell(ws, row_idx, 20, "نعم" if pay["mismatch"] else "")
-        _string_cell(ws, row_idx, 21, "دخل" if entry["entered"] else "لم يدخل")
-        _string_cell(ws, row_idx, 22, entry["at"])
-        _string_cell(
-            ws,
-            row_idx,
-            23,
-            ("يدوي" if entry["manual"] else "ماسح") if entry["entered"] else "",
-        )
+            _string_cell(ws, row_idx, 1, item["event_name"])
+            _string_cell(ws, row_idx, 2, item["file_name"])
+            _string_cell(ws, row_idx, 3, item["full_name"])
+            _string_cell(ws, row_idx, 4, item["university_id"])
+            _string_cell(ws, row_idx, 5, item["father_name"])
+            _string_cell(ws, row_idx, 6, item["mother_name"])
+            _string_cell(ws, row_idx, 7, item["gender"])
+            _string_cell(ws, row_idx, 8, item["college_name"])
+            _string_cell(ws, row_idx, 9, item["major_name"])
+            _string_cell(ws, row_idx, 10, _top_label(eff))
+            _string_cell(ws, row_idx, 11, REGISTRATION_LABELS[reg["state"]])
+            _string_cell(ws, row_idx, 12, reg["email"])
+            _string_cell(
+                ws,
+                row_idx,
+                13,
+                "" if reg["email_verified"] is None else ("نعم" if reg["email_verified"] else "لا"),
+            )
+            _string_cell(
+                ws,
+                row_idx,
+                14,
+                TICKET_LABELS[row.ticket_status] if ticket else "لا توجد تذكرة",
+            )
+            _number_cell(ws, row_idx, 15, ticket["companions_count"] if ticket else None)
+            _string_cell(ws, row_idx, 16, ticket["seat"] if ticket else "")
+            _string_cell(ws, row_idx, 17, PAYMENT_LABELS[pay["state"]])
+            _number_cell(ws, row_idx, 18, pay["amount"])
+            _number_cell(ws, row_idx, 19, ticket["price"] if ticket else None)
+            _string_cell(ws, row_idx, 20, "نعم" if pay["mismatch"] else "")
+            _string_cell(ws, row_idx, 21, "دخل" if entry["entered"] else "لم يدخل")
+            _string_cell(ws, row_idx, 22, entry["at"])
+            _string_cell(
+                ws,
+                row_idx,
+                23,
+                ("يدوي" if entry["manual"] else "ماسح") if entry["entered"] else "",
+            )
+            _string_cell(ws, row_idx, 24, messages.shield_label(ticket["has_shield"]) if ticket else "")
 
-    ws.freeze_panes = "A2"
+        ws.freeze_panes = "A2"
+        buffer = BytesIO()
+        wb.save(buffer)
+        return buffer.getvalue()
 
-    buffer = BytesIO()
-    wb.save(buffer)
+    content = await asyncio.to_thread(build_workbook)
 
     await record_audit(
         db,
@@ -511,7 +526,7 @@ async def export_roster(
     await db.commit()
 
     day = datetime.now(UTC).strftime("%Y%m%d")
-    return buffer.getvalue(), f"graduates_roster_{day}.xlsx"
+    return content, f"graduates_roster_{day}.xlsx"
 
 
 __all__ = ["CONTENT_TYPE", "RosterFilters", "export_roster", "list_roster"]

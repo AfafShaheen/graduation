@@ -85,6 +85,8 @@ async def _build_payment_info(
     qr_image = await get_setting(db, SHAMCASH_QR_IMAGE)
     return {
         "amount": ticket.price,
+        "companions_count": ticket.companions_count,
+        "has_shield": ticket.has_shield,
         "receiver_name": receiver,
         "account_number": account,
         "qr_image_url": "/api/settings/shamcash-qr" if qr_image else None,
@@ -107,12 +109,12 @@ async def get_ticket_options_service(db: AsyncSession, graduate: GraduateModel) 
         await db.execute(
             select(EventTicketPackageModel)
             .where(EventTicketPackageModel.event_id == event.id)
-            .order_by(EventTicketPackageModel.companions_count)
+            .order_by(EventTicketPackageModel.has_shield, EventTicketPackageModel.companions_count)
         )
     ).scalars().all()
 
     options = [
-        {"companions_count": pkg.companions_count, "price": pkg.price}
+        {"companions_count": pkg.companions_count, "has_shield": pkg.has_shield, "price": pkg.price}
         for pkg in packages
     ]
 
@@ -123,6 +125,7 @@ async def get_ticket_options_service(db: AsyncSession, graduate: GraduateModel) 
         "info_text": messages.TICKET_INFO_TEXT,
         "options": options,
         "selected_companions_count": ticket.companions_count if ticket is not None else None,
+        "selected_has_shield": ticket.has_shield if ticket is not None else None,
         "can_change": ticket is None or ticket.status in _PAYABLE_STATUSES,
     }
 
@@ -144,19 +147,21 @@ async def select_ticket_service(
         )
     await ensure_registration_open(event)
 
-    package = (
-        await db.execute(
-            select(EventTicketPackageModel).where(
-                EventTicketPackageModel.event_id == event.id,
-                EventTicketPackageModel.companions_count == data.companions_count,
-            )
-        )
-    ).scalar_one_or_none()
-    if package is None:
+    conditions = [
+        EventTicketPackageModel.event_id == event.id,
+        EventTicketPackageModel.companions_count == data.companions_count,
+    ]
+    if data.has_shield is not None:
+        conditions.append(EventTicketPackageModel.has_shield == data.has_shield)
+    matches = (
+        await db.execute(select(EventTicketPackageModel).where(*conditions))
+    ).scalars().all()
+    if len(matches) != 1:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=messages.TICKET_PACKAGE_UNAVAILABLE,
+            detail=messages.TICKET_PACKAGE_AMBIGUOUS if matches else messages.TICKET_PACKAGE_UNAVAILABLE,
         )
+    package = matches[0]
 
     existing = await _get_graduate_ticket(db, graduate.id)
     if existing is not None:
@@ -166,15 +171,18 @@ async def select_ticket_service(
                 detail=messages.TICKET_ALREADY_EXISTS,
             )
         # Before payment is submitted/confirmed the graduate may switch package.
-        if existing.companions_count != package.companions_count or existing.price != package.price:
+        chosen = (package.companions_count, package.has_shield, package.price)
+        if (existing.companions_count, existing.has_shield, existing.price) != chosen:
             existing.companions_count = package.companions_count
+            existing.has_shield = package.has_shield
             existing.price = package.price
             db.add(existing)
             await db.flush()
             await db.refresh(existing)
             await audit_graduate(
                 db, graduate, "PACKAGE_CHANGED",
-                f"عدد المرافقين {existing.companions_count}، السعر {existing.price}.",
+                f"عدد المرافقين {existing.companions_count}، {messages.shield_label(existing.has_shield)}، "
+                f"السعر {existing.price}.",
                 ticket_id=existing.id, event_id=event.id,
             )
             # Commit first so a concurrent request cannot re-cache pre-commit data.
@@ -186,6 +194,7 @@ async def select_ticket_service(
         graduate_id=graduate.id,
         event_id=event.id,
         companions_count=package.companions_count,
+        has_shield=package.has_shield,
         price=package.price,
         status=TicketStatusEnum.AWAITING_PAYMENT,
     )
@@ -202,7 +211,8 @@ async def select_ticket_service(
     await db.refresh(ticket)
     await audit_graduate(
         db, graduate, "PACKAGE_SELECTED",
-        f"عدد المرافقين {ticket.companions_count}، السعر {ticket.price}.",
+        f"عدد المرافقين {ticket.companions_count}، {messages.shield_label(ticket.has_shield)}، "
+        f"السعر {ticket.price}.",
         ticket_id=ticket.id, event_id=event.id,
     )
 

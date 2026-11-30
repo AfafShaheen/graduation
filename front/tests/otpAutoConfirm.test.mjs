@@ -24,6 +24,6 @@ test('the code page takes the session the server gives and moves on, and stops a
   assert.ok(page.includes('result?.verified'));
   assert.ok(page.includes("setGraduateSession({ accessToken: result.access_token, expiresIn: result.expires_in })"));
   assert.ok(page.includes("addEventListener('visibilitychange', ask)") && page.includes("removeEventListener('visibilitychange', ask)"));
-  assert.ok(page.includes('clearInterval(timer)'));
+  assert.ok(page.includes('clearTimeout(timer)'));
   assert.match(read('api/graduate.js'), /\/api\/auth\/verification-status/);
 });

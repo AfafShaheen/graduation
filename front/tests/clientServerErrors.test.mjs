@@ -130,3 +130,34 @@ test('requestBlob(): JSON details and the default 4xx message are unchanged', as
   e = await failure(() => client.requestBlob('/api/admin/roster/export'));
   assert.equal(e.message, 'فشل تنزيل الملف.');
 });
+
+// The hosting's bot protection answers an API call with its own web page and status 200.
+const CHALLENGE = '<!DOCTYPE html><html><head><title>One moment, please...</title></head><body>verifying</body></html>';
+
+test('request(): a web page with status 200 is a failure, never an empty answer', async () => {
+  answer(200, CHALLENGE, 'text/html; charset=UTF-8');
+  const e = await failure(() => client.request('/api/admin/stats/v2'));
+  assert.ok(e instanceof client.ApiError);
+  assert.equal(e.status, 503);
+  assert.equal(e.message, client.BLOCKED_ANSWER_TEXT);
+});
+
+test('requestBlob(): a web page with status 200 is not saved as a file', async () => {
+  answer(200, CHALLENGE, 'text/html');
+  const e = await failure(() => client.requestBlob('/api/admin/roster/export'));
+  assert.equal(e.message, client.BLOCKED_ANSWER_TEXT);
+});
+
+test('request(): JSON and empty successful answers still pass', async () => {
+  answer(200, JSON.stringify({ ok: 1 }), 'application/json');
+  assert.deepEqual(await client.request('/api/settings/public'), { ok: 1 });
+  globalThis.fetch = async () => new Response(null, { status: 204 });
+  assert.equal(await client.request('/api/settings/public'), null);
+});
+
+test('a web page instead of the new session does not end the session', async () => {
+  const source = (await import('node:fs')).readFileSync(new URL('../src/api/client.js', import.meta.url), 'utf8');
+  const refresh = source.slice(source.indexOf('async function performRefresh'), source.indexOf('async function proactiveCheck'));
+  assert.ok(refresh.indexOf('assertNotWebPage(response)') > 0);
+  assert.ok(refresh.indexOf('assertNotWebPage(response)') < refresh.indexOf('response.json()'));
+});

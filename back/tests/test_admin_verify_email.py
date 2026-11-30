@@ -312,3 +312,22 @@ async def test_roster_verify_email_flag(
     items2 = {i["university_id"]: i for i in resp2.json()["items"]}
     assert items2["600001"]["actions"]["verify_email"] is False
     assert items2["600001"]["registration"]["state"] == "verified"
+
+
+async def test_an_expired_open_code_does_not_break_the_confirmation(
+    client, db, make_admin, make_event, make_college, make_university_record, make_graduate
+):
+    """The usual case on the server: the code was never typed and its ten minutes are long over."""
+    _admin, h = await _login(client, make_admin)
+    _event, _college, _record, grad = await _seed_person(
+        make_event, make_college, make_university_record, make_graduate
+    )
+    otp = await _add_open_otp(db, grad.id)
+    otp.expires_at = datetime.now(UTC) - timedelta(days=2)
+    await db.commit()
+
+    resp = await client.post(f"/api/admin/graduates/{grad.id}/verify-email", headers=h)
+
+    assert resp.status_code == 200, resp.text
+    await db.refresh(otp)
+    assert otp.used_at is not None and otp.used_at <= otp.expires_at

@@ -18,11 +18,10 @@ from app.services.email_service import (
 from app.core.redis import redis_client
 from app.core.database import AsyncSessionLocal
 from app.core import messages
-from app.core.security import ACCESS_TOKEN_EXPIRE_MINUTES
+from app.core.security import hash_password_async, ACCESS_TOKEN_EXPIRE_MINUTES
 from app.services.graduate_auth_service import create_graduate_access_token
 from app.services import refresh_token_service as refresh_store
 import hmac
-import bcrypt
 import logging
 
 logger = logging.getLogger(__name__)
@@ -215,7 +214,7 @@ async def update_graduate_email_address(db: AsyncSession, graduate_id: int, new_
 
 
 async def update_graduate_password(db: AsyncSession, grad: GraduateModel, new_password: str) -> None:
-    password_hash = bcrypt.hashpw(new_password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    password_hash = await hash_password_async(new_password)
     grad.password_hash = password_hash
     db.add(grad)
     await audit_graduate(db, grad, "PASSWORD_RESET", "استُعيدت كلمة السر برمز التحقق.")

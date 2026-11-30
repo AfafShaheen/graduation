@@ -1,3 +1,4 @@
+import { packageLabel } from '../../utils/companions';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import '../../style/AdminPaymentRequests.css';
 import '../../style/AdminScannersSettings.css';
@@ -323,6 +324,7 @@ export default function AdminPaymentRequests({
           name: g.full_name || '—',
           college: g.college_name || '',
           guests,
+          shield: it.has_shield,
           required,
           paid,
           txRef: p.transaction_number || '—',
@@ -668,7 +670,7 @@ export default function AdminPaymentRequests({
                             <span className="pay-req-symbol">
                               {item.guests === 3 ? 'group_add' : 'confirmation_number'}
                             </span>
-                            <span>خريج + {item.guests} مرافقين</span>
+                            <span>{packageLabel(item.guests, item.shield)}</span>
                           </span>
                         </td>
 

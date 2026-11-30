@@ -14,6 +14,7 @@ export const EMPTY_FILTERS = Object.freeze({
   payment: '',
   entry: '',
   ticketType: '',
+  shield: '',
 });
 
 // Filter option lists: the values are exactly what the API accepts.
@@ -53,8 +54,15 @@ export const ENTRY_OPTIONS = [
 ];
 
 export const TICKET_TYPE_OPTIONS = [
+  { value: 'none', label: 'تذكرة بدون مرافقين' },
+  { value: 'one', label: 'تذكرة بمرافق واحد' },
   { value: 'two', label: 'تذكرة بمرافقين' },
   { value: 'three', label: 'تذكرة بثلاثة مرافقين' },
+];
+
+export const SHIELD_OPTIONS = [
+  { value: 'with', label: 'مع درع' },
+  { value: 'without', label: 'بدون درع' },
 ];
 
 const QUERY_KEYS = {
@@ -67,6 +75,7 @@ const QUERY_KEYS = {
   payment: 'payment',
   entry: 'entry',
   ticketType: 'ticket_type',
+  shield: 'shield',
 };
 
 const clean = (value) => (value === null || value === undefined ? '' : String(value).trim());
@@ -100,6 +109,7 @@ const SEARCH_ENUMS = [
   ['payment', 'payment', PAYMENT_OPTIONS],
   ['entry', 'entry', ENTRY_OPTIONS],
   ['ticket_type', 'ticketType', TICKET_TYPE_OPTIONS],
+  ['shield', 'shield', SHIELD_OPTIONS],
 ];
 const SEARCH_IDS = [
   ['event_id', 'eventId'],

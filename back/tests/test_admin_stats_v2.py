@@ -155,7 +155,10 @@ async def test_event_one_every_number(client, world):
     assert s["entry"]["entered"] == 2 and s["entry"]["manual"] == 0 and s["entry"]["expected"] == 3
     assert s["entry"]["last_entry_at"] is not None
     assert "finance" not in s
-    assert s["packages"] == [{"companions_count": 2, "tickets": 1}]
+    assert s["packages"] == [
+        {"companions_count": 2, "has_shield": True, "tickets": 1, "processing": 0, "unpaid": 2},
+        {"companions_count": 3, "has_shield": True, "tickets": 0, "processing": 1, "unpaid": 0},
+    ]
     assert s["funnel"] == {"accounts": 5, "verified": 4, "paid": 3, "confirmed": 1}
     assert len(s["timeline"]) == 14 and s["timeline"][-1]["count"] == 4
     assert [r["count"] for r in s["rejections"]] == [1]
@@ -183,7 +186,10 @@ async def test_event_two_every_number(client, world):
     assert s["attendance"] == {"graduates": 1, "companions": 3, "expected": 4}
     assert s["entry"]["graduates_entered"] == 1 and s["entry"]["manual"] == 1
     assert s["entry"]["companions_entered"] == 0 and s["entry"]["entered"] == 1 and s["entry"]["expected"] == 4
-    assert s["packages"] == [{"companions_count": 3, "tickets": 1}]
+    assert s["packages"] == [
+        {"companions_count": 2, "has_shield": True, "tickets": 0, "processing": 1, "unpaid": 1},
+        {"companions_count": 3, "has_shield": True, "tickets": 1, "processing": 0, "unpaid": 0},
+    ]
     assert s["top_students"] == {"total": 1, "registered": 1, "confirmed": 0}
     assert s["representation"] == {"answered": 2, "wants": 2, "experienced": 2, "both": 2}
     colleges = _by_name(s["colleges"])
@@ -205,8 +211,8 @@ async def test_all_ceremonies_count_people_once_and_each_college_once(client, wo
     assert s["entry"]["graduates_entered"] == 2 and s["entry"]["companions_entered"] == 1
     assert s["entry"]["entered"] == 3 and s["entry"]["manual"] == 1 and s["entry"]["expected"] == 7
     assert s["packages"] == [
-        {"companions_count": 2, "tickets": 1},
-        {"companions_count": 3, "tickets": 1},
+        {"companions_count": 2, "has_shield": True, "tickets": 1, "processing": 1, "unpaid": 3},
+        {"companions_count": 3, "has_shield": True, "tickets": 1, "processing": 1, "unpaid": 0},
     ]
     assert s["top_students"] == {"total": 3, "registered": 3, "confirmed": 1}
     assert s["representation"] == {"answered": 4, "wants": 3, "experienced": 3, "both": 2}

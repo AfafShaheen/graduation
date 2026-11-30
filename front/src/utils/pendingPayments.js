@@ -9,6 +9,7 @@
 */
 
 import { adminRequest } from '../api/admin.js';
+import { sharedStatsRequest } from './statsRequest.js';
 
 // فترة التحديث: 30 ثانية (نفس عمر كاش الإحصائيات على الخادم) — أكبر من الحد الأدنى 20 ثانية.
 export const PENDING_PAYMENTS_POLL_MS = 30000;
@@ -21,6 +22,6 @@ export function readAttentionProcessing(data) {
 
 // قراءة العدّاد الكلي من نقطة النهاية الموحّدة.
 export async function fetchPendingPaymentsTotal() {
-  const data = await adminRequest("/api/admin/stats/v2");
+  const data = await sharedStatsRequest(adminRequest, null); // GET /api/admin/stats/v2
   return readAttentionProcessing(data);
 }

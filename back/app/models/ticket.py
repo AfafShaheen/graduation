@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, SmallInteger, Text, ForeignKey, Numeric, DateTime, CheckConstraint, UniqueConstraint, Index, Enum, text
+from sqlalchemy import Boolean, Column, Integer, SmallInteger, Text, ForeignKey, Numeric, DateTime, CheckConstraint, UniqueConstraint, Index, Enum, text, true
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.models.base import Base
@@ -17,6 +17,7 @@ class TicketModel(Base):
     graduate_id = Column(Integer, ForeignKey("graduates.id", ondelete="CASCADE"), nullable=False, index=True)
     event_id = Column(Integer, ForeignKey("events.id", ondelete="CASCADE"), nullable=False, index=True)
     companions_count = Column(SmallInteger, nullable=False)
+    has_shield = Column(Boolean, nullable=False, default=True, server_default=true())
     price = Column(Numeric(10, 2), nullable=False)
     status = Column(Enum(TicketStatusEnum, name="ticket_status"), nullable=False, default=TicketStatusEnum.AWAITING_PAYMENT, index=True)
     rejection_reason = Column(Text)

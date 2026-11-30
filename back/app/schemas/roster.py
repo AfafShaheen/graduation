@@ -17,7 +17,8 @@ class RosterTicket(BaseModel):
     id: int
     status: str
     companions_count: int
-    # ``two`` | ``three`` for the two sold ticket types, otherwise the number.
+    has_shield: bool
+    # ``none`` | ``one`` | ``two`` | ``three``, otherwise the number.
     type: str
     price: Optional[str] = None
     seat: Optional[str] = None

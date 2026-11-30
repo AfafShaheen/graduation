@@ -11,6 +11,7 @@ price and amount) are written as real numbers so a spreadsheet can sum them;
 they come from integer/decimal columns, never from free text.
 """
 
+import asyncio
 from datetime import UTC, datetime
 from io import BytesIO
 
@@ -63,6 +64,7 @@ _HEADERS = (
     "وقت الحفل",
     "الاسم",
     "الكنية",
+    "الدرع",
 )
 
 
@@ -169,66 +171,69 @@ async def export_service(db: AsyncSession, event_id: int | None, admin: dict):
 
     rows = (await db.execute(stmt)).all()
 
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "المتخرجون"
-    ws.sheet_view.rightToLeft = True
+    def build_workbook() -> bytes:  # CPU work: runs on a worker thread, see below
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "المتخرجون"
+        ws.sheet_view.rightToLeft = True
 
-    for col_idx, header in enumerate(_HEADERS, start=1):
-        cell = ws.cell(row=1, column=col_idx)
-        cell.value = header
-        cell.data_type = "s"
-        cell.font = Font(bold=True)
-        cell.alignment = Alignment(horizontal="right", vertical="center")
+        for col_idx, header in enumerate(_HEADERS, start=1):
+            cell = ws.cell(row=1, column=col_idx)
+            cell.value = header
+            cell.data_type = "s"
+            cell.font = Font(bold=True)
+            cell.alignment = Alignment(horizontal="right", vertical="center")
 
-    for row_idx, (
-        ev_name,
-        seat_prefix,
-        ev_time,
-        college_name,
-        graduate,
-        ticket,
-        payment,
-        major_name,
-    ) in enumerate(rows, start=2):
-        seat = (
-            seat_labels(seat_prefix, ticket.seat_start, ticket.companions_count)
-            if ticket is not None and ticket.seat_start is not None
-            else None
-        )
-        _string_cell(ws, row_idx, 1, ev_name)
-        _string_cell(ws, row_idx, 2, college_name)
-        _string_cell(ws, row_idx, 3, graduate.full_name)
-        _string_cell(ws, row_idx, 4, graduate.gender)
-        _string_cell(ws, row_idx, 5, graduate.university_id)
-        _string_cell(ws, row_idx, 6, graduate.father_name)
-        _string_cell(ws, row_idx, 7, graduate.mother_name)
-        _string_cell(ws, row_idx, 8, graduate.email)
-        _string_cell(ws, row_idx, 9, graduate.phone)
-        _string_cell(ws, row_idx, 10, "نعم" if graduate.email_verified else "لا")
-        _string_cell(ws, row_idx, 11, f"{ticket.companions_count} مرافقين" if ticket else "")
-        _number_cell(ws, row_idx, 12, ticket.companions_count if ticket else None)
-        _number_cell(ws, row_idx, 13, ticket.price if ticket else None)
-        _string_cell(ws, row_idx, 14, _enum_value(ticket.status) if ticket else "")
-        _string_cell(ws, row_idx, 15, ticket.rejection_reason if ticket else "")
-        _string_cell(ws, row_idx, 16, payment.transaction_number if payment else "")
-        _number_cell(ws, row_idx, 17, payment.amount if payment else None)
-        _string_cell(ws, row_idx, 18, payment.sender_name if payment else "")
-        _string_cell(ws, row_idx, 19, payment.submitted_at if payment else "")
-        _string_cell(ws, row_idx, 20, payment.reviewed_at if payment else "")
-        _string_cell(ws, row_idx, 21, major_name)
-        _number_cell(ws, row_idx, 22, graduate.gpa)
-        _string_cell(ws, row_idx, 23, _format_rank(graduate.top_rank))
-        _string_cell(ws, row_idx, 24, seat["graduate"] if seat else "")
-        _string_cell(ws, row_idx, 25, ev_time)
-        _string_cell(ws, row_idx, 26, graduate.first_name)
-        _string_cell(ws, row_idx, 27, graduate.last_name)
+        for row_idx, (
+            ev_name,
+            seat_prefix,
+            ev_time,
+            college_name,
+            graduate,
+            ticket,
+            payment,
+            major_name,
+        ) in enumerate(rows, start=2):
+            seat = (
+                seat_labels(seat_prefix, ticket.seat_start, ticket.companions_count)
+                if ticket is not None and ticket.seat_start is not None
+                else None
+            )
+            _string_cell(ws, row_idx, 1, ev_name)
+            _string_cell(ws, row_idx, 2, college_name)
+            _string_cell(ws, row_idx, 3, graduate.full_name)
+            _string_cell(ws, row_idx, 4, graduate.gender)
+            _string_cell(ws, row_idx, 5, graduate.university_id)
+            _string_cell(ws, row_idx, 6, graduate.father_name)
+            _string_cell(ws, row_idx, 7, graduate.mother_name)
+            _string_cell(ws, row_idx, 8, graduate.email)
+            _string_cell(ws, row_idx, 9, graduate.phone)
+            _string_cell(ws, row_idx, 10, "نعم" if graduate.email_verified else "لا")
+            _string_cell(ws, row_idx, 11, f"{ticket.companions_count} مرافقين" if ticket else "")
+            _number_cell(ws, row_idx, 12, ticket.companions_count if ticket else None)
+            _number_cell(ws, row_idx, 13, ticket.price if ticket else None)
+            _string_cell(ws, row_idx, 14, _enum_value(ticket.status) if ticket else "")
+            _string_cell(ws, row_idx, 15, ticket.rejection_reason if ticket else "")
+            _string_cell(ws, row_idx, 16, payment.transaction_number if payment else "")
+            _number_cell(ws, row_idx, 17, payment.amount if payment else None)
+            _string_cell(ws, row_idx, 18, payment.sender_name if payment else "")
+            _string_cell(ws, row_idx, 19, payment.submitted_at if payment else "")
+            _string_cell(ws, row_idx, 20, payment.reviewed_at if payment else "")
+            _string_cell(ws, row_idx, 21, major_name)
+            _number_cell(ws, row_idx, 22, graduate.gpa)
+            _string_cell(ws, row_idx, 23, _format_rank(graduate.top_rank))
+            _string_cell(ws, row_idx, 24, seat["graduate"] if seat else "")
+            _string_cell(ws, row_idx, 25, ev_time)
+            _string_cell(ws, row_idx, 26, graduate.first_name)
+            _string_cell(ws, row_idx, 27, graduate.last_name)
+            _string_cell(ws, row_idx, 28, messages.shield_label(ticket.has_shield) if ticket else "")
 
-    ws.freeze_panes = "A2"
+        ws.freeze_panes = "A2"
+        buffer = BytesIO()
+        wb.save(buffer)
+        return buffer.getvalue()
 
-    buffer = BytesIO()
-    wb.save(buffer)
-    content = buffer.getvalue()
+    content = await asyncio.to_thread(build_workbook)
 
     scope = f"event_id={event_id}" if event_id is not None else "all events"
     target = f"Event ID {event_id}" if event_id is not None else "All Events"

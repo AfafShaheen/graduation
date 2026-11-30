@@ -3,6 +3,7 @@
 // Run from the front folder:  node brand-src/make_og_image.cjs
 // (install @napi-rs/canvas somewhere and point NODE_PATH at its node_modules; it is not a
 // project dependency)
+/* eslint-disable no-undef */
 const fs = require('fs');
 const { createCanvas, loadImage, GlobalFonts } = require('@napi-rs/canvas');
 

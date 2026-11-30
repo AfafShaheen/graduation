@@ -17,7 +17,7 @@ Definitions (written for the Arabic labels of the dashboard):
 * attendance        confirmed tickets: the graduates plus the sum of their companions.
 * entry             scanned QR codes of confirmed tickets (graduate and companions);
                     "manual" = the graduate was checked in by an admin, not scanned.
-* packages          confirmed tickets per companions package (no money: the amounts are
+* packages          tickets per package (companions, shield) by state (no money: the amounts are
                     deliberately NOT part of this shared dashboard).
 * timeline          confirmed accounts created per day (Damascus time), last 14 days.
 * funnel            accounts -> confirmed e-mail -> payment sent -> confirmed ticket.
@@ -40,7 +40,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Dict, List
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, distinct, extract, func, select
+from sqlalchemy import and_, distinct, extract, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -223,22 +223,27 @@ async def _representation(db: AsyncSession, event_id: int | None) -> Dict[str, i
 
 
 async def _by_package(db: AsyncSession, event_id: int | None) -> List[Dict[str, Any]]:
+    """One row per package (companions, shield): confirmed, under review and unpaid tickets."""
     parts = _Parts()
     c = _conditions(parts)
     stmt = (
         parts.join(
             select(
                 _T.companions_count.label("companions_count"),
-                func.count().label("tickets"),
+                _T.has_shield.label("has_shield"),
+                _count(c["confirmed"]).label("tickets"),
+                _count(c["processing"]).label("processing"),
+                _count(or_(c["awaiting"], c["rejected"])).label("unpaid"),
             )
         )
-        .where(c["confirmed"])
-        .group_by(_T.companions_count)
-        .order_by(_T.companions_count)
+        .where(c["verified"], _T.id.is_not(None))
+        .group_by(_T.companions_count, _T.has_shield)
+        .order_by(_T.companions_count, _T.has_shield)
     )
     rows = (await db.execute(_scope(stmt, event_id))).all()
     return [
-        {"companions_count": r.companions_count, "tickets": r.tickets}
+        {"companions_count": r.companions_count, "has_shield": r.has_shield, "tickets": r.tickets,
+         "processing": r.processing, "unpaid": r.unpaid}
         for r in rows
     ]
 

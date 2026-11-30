@@ -25,6 +25,7 @@ class RegistrationInfo(BaseModel):
 
 class TicketOption(BaseModel):
     companions_count: int
+    has_shield: bool
     price: Decimal
 
 
@@ -35,11 +36,14 @@ class TicketOptionsResponse(BaseModel):
     info_text: str
     options: List[TicketOption]
     selected_companions_count: Optional[int] = None
+    selected_has_shield: Optional[bool] = None
     can_change: bool = True
 
 
 class TicketSelectRequest(BaseModel):
-    companions_count: int = Field(..., ge=2, le=10)
+    companions_count: int = Field(..., ge=0, le=10)
+    # optional so a page loaded before the shield option still works while the count is unambiguous
+    has_shield: Optional[bool] = None
     confirm: bool = False
     model_config = ConfigDict(extra="forbid")
 
@@ -48,6 +52,7 @@ class TicketSummary(BaseModel):
     id: int
     status: TicketStatusEnum
     companions_count: int
+    has_shield: bool
     price: Decimal
     created_at: datetime
     confirmed_at: Optional[datetime] = None
@@ -57,6 +62,9 @@ class TicketSummary(BaseModel):
 
 class PaymentInfoResponse(BaseModel):
     amount: Decimal
+    # the chosen package, shown next to the amount
+    companions_count: int
+    has_shield: bool
     receiver_name: Optional[str] = None
     account_number: Optional[str] = None
     qr_image_url: Optional[str] = None

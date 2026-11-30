@@ -9,6 +9,7 @@ personal, so the admin endpoints are admin-only and the export is audited
 (D24).
 """
 
+import asyncio
 from datetime import UTC, datetime
 
 from sqlalchemy.exc import IntegrityError
@@ -358,41 +359,44 @@ async def export_volunteers_service(
         )
     ).all()
 
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "المتطوعون"
-    ws.sheet_view.rightToLeft = True
+    def build_workbook() -> bytes:  # CPU work: runs on a worker thread, see below
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "المتطوعون"
+        ws.sheet_view.rightToLeft = True
 
-    for col, header in enumerate(_EXPORT_HEADERS, start=1):
-        _string_cell(ws, 1, col, header)
+        for col, header in enumerate(_EXPORT_HEADERS, start=1):
+            _string_cell(ws, 1, col, header)
 
-    for row_idx, (answer, graduate, college, major) in enumerate(rows, start=2):
-        _string_cell(ws, row_idx, 1, graduate.full_name)
-        _string_cell(ws, row_idx, 2, graduate.university_id)
-        _string_cell(ws, row_idx, 3, college.name)
-        _string_cell(ws, row_idx, 4, graduate.phone)
-        _string_cell(
-            ws, row_idx, 5,
-            messages.VOLUNTEER_YES if answer.wants_responsibility
-            else messages.VOLUNTEER_NO,
-        )
-        _string_cell(
-            ws, row_idx, 6,
-            messages.VOLUNTEER_YES if answer.has_experience
-            else messages.VOLUNTEER_NO,
-        )
-        _string_cell(
-            ws, row_idx, 7,
-            answer.created_at.isoformat() if answer.created_at else "",
-        )
-        _string_cell(ws, row_idx, 8, major.name if major else "")
-        _string_cell(ws, row_idx, 9, str(graduate.gpa) if graduate.gpa is not None else "")
-        _string_cell(ws, row_idx, 10, _format_rank(graduate.top_rank))
+        for row_idx, (answer, graduate, college, major) in enumerate(rows, start=2):
+            _string_cell(ws, row_idx, 1, graduate.full_name)
+            _string_cell(ws, row_idx, 2, graduate.university_id)
+            _string_cell(ws, row_idx, 3, college.name)
+            _string_cell(ws, row_idx, 4, graduate.phone)
+            _string_cell(
+                ws, row_idx, 5,
+                messages.VOLUNTEER_YES if answer.wants_responsibility
+                else messages.VOLUNTEER_NO,
+            )
+            _string_cell(
+                ws, row_idx, 6,
+                messages.VOLUNTEER_YES if answer.has_experience
+                else messages.VOLUNTEER_NO,
+            )
+            _string_cell(
+                ws, row_idx, 7,
+                answer.created_at.isoformat() if answer.created_at else "",
+            )
+            _string_cell(ws, row_idx, 8, major.name if major else "")
+            _string_cell(ws, row_idx, 9, str(graduate.gpa) if graduate.gpa is not None else "")
+            _string_cell(ws, row_idx, 10, _format_rank(graduate.top_rank))
 
-    ws.freeze_panes = "A2"
-    buffer = BytesIO()
-    wb.save(buffer)
-    content = buffer.getvalue()
+        ws.freeze_panes = "A2"
+        buffer = BytesIO()
+        wb.save(buffer)
+        return buffer.getvalue()
+
+    content = await asyncio.to_thread(build_workbook)
 
     target = f"Event ID {event_id}" if event_id is not None else "All Events"
     summary = [

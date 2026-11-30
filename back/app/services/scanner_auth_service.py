@@ -28,7 +28,7 @@ from app.core.security import (
     refresh_expires_in,
     get_password_hash,
     secret_key,
-    verify_password,
+    verify_password_async,
 )
 from app.models.event import EventModel
 from app.models.scanner import ScannerModel
@@ -86,9 +86,11 @@ async def login_scanner(data: ScannerLoginRequest, db: AsyncSession, client_ip: 
         select(ScannerModel).where(func.lower(ScannerModel.username) == username)
     )
     candidates = list(result.scalars().all())
+    # nothing is written yet: give the database connection back while the password is checked
+    await db.commit()
 
     if not candidates:
-        verify_password(data.password, _DUMMY_HASH)
+        await verify_password_async(data.password, _DUMMY_HASH)
         await increment_scanner_login_failure(username, client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -98,7 +100,7 @@ async def login_scanner(data: ScannerLoginRequest, db: AsyncSession, client_ip: 
     matches = [
         scanner
         for scanner in candidates
-        if verify_password(data.password, scanner.password_hash)
+        if await verify_password_async(data.password, scanner.password_hash)
     ]
 
     if data.event_id is not None:

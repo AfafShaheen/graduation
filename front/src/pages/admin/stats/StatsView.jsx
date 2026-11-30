@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import InfoTip from './InfoTip.jsx';
 import { STATS_HELP, ALL_EVENTS_NOTE } from '../../../config/statsHelp.js';
-import { companionsLabel } from '../../../utils/companions';
+import { packageKey, packageLabel } from '../../../utils/companions.js';
+import { PACKAGE_STATES, packageTotals } from '../../../utils/packageStats.js';
 import {
   fmt,
   pct,
@@ -271,26 +272,64 @@ export default function StatsView({ data, onGo }) {
         </section>
       </div>
 
-      <div className="st2-three">
-        <section className="st2-mini" aria-label="باقات التذاكر">
-          <div className="st2-muted">
-            باقات التذاكر (مؤكدة)
-            <InfoTip text={STATS_HELP.packages} />
+      <section className="st2-card accent-green" aria-label="الباقات والدرع">
+        <h4>
+          إحصائية الباقات والدرع
+          <InfoTip text={STATS_HELP.packages} />
+        </h4>
+        {data.packages.length === 0 ? (
+          <p className="st2-muted">لا تذاكر بعد</p>
+        ) : (
+          <div className="st2-two even">
+            <div className="st2-table-wrap">
+              <table className="st2-table">
+                <thead>
+                  <tr>
+                    <th scope="col">المجموع</th>
+                    {PACKAGE_STATES.map((s) => (
+                      <th scope="col" key={s.key}>{s.label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {packageTotals(data.packages).map((line) => (
+                    <tr key={line.key}>
+                      <td>{line.label}</td>
+                      {PACKAGE_STATES.map((s) => (
+                        <td key={s.key}>{fmt(line[s.key])}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="st2-table-wrap">
+              <table className="st2-table">
+                <thead>
+                  <tr>
+                    <th scope="col">الباقة</th>
+                    {PACKAGE_STATES.map((s) => (
+                      <th scope="col" key={s.key}>{s.label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.packages.map((p) => (
+                    <tr key={packageKey(p.companions_count, p.has_shield)}>
+                      <td>{packageLabel(p.companions_count, p.has_shield)}</td>
+                      <td><b>{fmt(p.tickets)}</b></td>
+                      <td>{fmt(p.processing)}</td>
+                      <td>{fmt(p.unpaid)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-          {data.packages.length === 0 ? (
-            <div className="st2-muted st2-small">لا تذاكر مؤكدة بعد</div>
-          ) : (
-            <ul className="st2-reasons tight">
-              {data.packages.map((p) => (
-                <li key={p.companions_count}>
-                  <span>{companionsLabel(p.companions_count)}</span>
-                  <b>{fmt(p.tickets)}</b>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        )}
+      </section>
 
+      <div className="st2-three pair">
         <section className="st2-mini" aria-label="الأوائل">
           <div className="st2-muted">
             الأوائل

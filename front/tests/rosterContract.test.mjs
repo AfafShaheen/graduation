@@ -10,6 +10,7 @@ import {
   PAYMENT_OPTIONS,
   ENTRY_OPTIONS,
   TICKET_TYPE_OPTIONS,
+  SHIELD_OPTIONS,
   PAGE_SIZES,
 } from '../src/utils/roster.js';
 
@@ -48,6 +49,7 @@ test('every option value of the filter lists is accepted by the API', { skip }, 
     ['payment', PAYMENT_OPTIONS],
     ['entry', ENTRY_OPTIONS],
     ['ticket_type', TICKET_TYPE_OPTIONS],
+    ['shield', SHIELD_OPTIONS],
   ];
   pairs.forEach(([name, options]) => {
     const accepted = allowed(known[name]);
