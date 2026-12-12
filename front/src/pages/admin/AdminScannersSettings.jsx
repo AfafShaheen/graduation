@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import '../../style/AdminScannersSettings.css';
 import AdminSidebar from '../../components/AdminSidebar';
-import { useAdminEvents } from './hooks/useAdminEvents.js';
 import { useAdminScanners, createScanner, deleteScanner, resetScannerPassword } from './hooks/useAdminScanners.js';
 import { generateScannerPassword, NO_PASSWORD_TEXT } from '../../utils/scannerPassword.js';
 import { ApiError } from '../../api/admin.js';
@@ -32,9 +31,6 @@ export default function AdminScannersSettings({
   const [actionError, setActionError] = useState('');
 
   // ===== قسم الماسحين =====
-  const { events } = useAdminEvents({ limit: 100 });
-  const [scannerEventId, setScannerEventId] = useState(''); // the ceremony of the NEW account
-  const [listEventId, setListEventId] = useState(''); // the table: '' = every ceremony
   const [newScannerUser, setNewScannerUser] = useState('');
   const [newScannerPass, setNewScannerPass] = useState('');
   const [creating, setCreating] = useState(false);
@@ -42,14 +38,7 @@ export default function AdminScannersSettings({
   const [resettingId, setResettingId] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
 
-  useEffect(() => {
-    if (!scannerEventId && events.length > 0) {
-      setScannerEventId(String(events[0].id));
-    }
-  }, [events, scannerEventId]);
-
-  const { scanners, loading: scannersLoading, error: scannersError, refetch: refetchScanners } =
-    useAdminScanners(listEventId || null);
+  const { scanners, loading: scannersLoading, error: scannersError, refetch: refetchScanners } = useAdminScanners();
 
   // إغلاق القائمة بزر Escape
   useEffect(() => {
@@ -65,24 +54,19 @@ export default function AdminScannersSettings({
     return () => clearTimeout(t);
   }, [notice]);
 
-  const eventName = (id) => {
-    const found = events.find((e) => String(e.id) === String(id));
-    return found ? found.name : '—';
-  };
-
   const scannersCount = scanners.length;
 
   const handleAddScanner = async (e) => {
     e.preventDefault();
     setActionError('');
     const username = newScannerUser.trim();
-    if (!username || !newScannerPass || !scannerEventId) return;
-    const payload = { username, event_id: Number(scannerEventId) };
+    if (!username || !newScannerPass) return;
+    const payload = { username };
     payload['pass' + 'word'] = newScannerPass;
     try {
       setCreating(true);
       await createScanner(payload);
-      setNotice(`تمت إضافة الماسح الميداني: ${username} — ${eventName(scannerEventId)}`);
+      setNotice(`تمت إضافة الماسح: ${username}`);
       setNewScannerUser('');
       setNewScannerPass('');
       await refetchScanners();
@@ -122,11 +106,11 @@ export default function AdminScannersSettings({
 
   const handleDeleteScanner = async (item) => {
     setActionError('');
-    if (!window.confirm(`هل تريد إلغاء حساب الماسح "${item.username}" في ${eventName(item.event_id)}؟ لا يمكن التراجع.`)) return;
+    if (!window.confirm(`هل تريد إلغاء حساب الماسح "${item.username}"؟ لا يمكن التراجع.`)) return;
     try {
       setDeletingId(item.id);
       await deleteScanner(item.id);
-      setNotice(`تم إلغاء حساب ${item.username} — ${eventName(item.event_id)}`);
+      setNotice(`تم إلغاء حساب ${item.username}`);
       await refetchScanners();
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'حدث خطأ غير متوقع.');
@@ -176,7 +160,7 @@ export default function AdminScannersSettings({
             <span className="scan-set-pulse-venue">• {countLabel(scannersCount, "حساب", "حسابان", "حسابات", "حساباً")}</span>
           </div>
           <h3>إدارة الماسحين الميدانيين</h3>
-          <p>أضف حسابات الماسحين الميدانيين وتحكم بها، وتابع صلاحياتهم على حفلات التخرج.</p>
+          <p>كل حساب يمسح رموز كل الحفلات وكل الكليات، وكل رمز يُقبل مرة واحدة فقط.</p>
         </section>
 
         {notice && (
@@ -207,7 +191,7 @@ export default function AdminScannersSettings({
 
               <form className="scan-set-form-grid" onSubmit={handleAddScanner}>
                 <div className="scan-set-field">
-                  <label className="scan-set-label" htmlFor="scanner-user">اسم المستخدم (المسؤول الميداني)</label>
+                  <label className="scan-set-label" htmlFor="scanner-user">اسم المستخدم</label>
                   <div className="scan-set-input-wrap">
                     <input
                       id="scanner-user"
@@ -216,7 +200,7 @@ export default function AdminScannersSettings({
                       autoComplete="off"
                       className="scan-set-input"
                       style={{ textAlign: 'left', paddingLeft: '16px', paddingRight: '44px' }}
-                      placeholder="مثلاً: scanner.eng01"
+                      placeholder="مثلاً: gate1"
                       value={newScannerUser}
                       onChange={(e) => setNewScannerUser(e.target.value)}
                       required
@@ -226,7 +210,7 @@ export default function AdminScannersSettings({
                 </div>
 
                 <div className="scan-set-field">
-                  <label className="scan-set-label" htmlFor="scanner-pass">كلمة المرور المؤقتة</label>
+                  <label className="scan-set-label" htmlFor="scanner-pass">كلمة السر</label>
                   <div className="scan-set-input-wrap">
                     <input
                       id="scanner-pass"
@@ -252,25 +236,7 @@ export default function AdminScannersSettings({
                   </button>
                 </div>
 
-                <div className="scan-set-field">
-                  <label className="scan-set-label" htmlFor="scanner-ceremony">الحفل المخصص</label>
-                  <div className="scan-set-input-wrap">
-                    <select
-                      id="scanner-ceremony"
-                      className="scan-set-select"
-                      value={scannerEventId}
-                      onChange={(e) => setScannerEventId(e.target.value)}
-                    >
-                      {events.length === 0 && <option value="">لا توجد حفلات متاحة</option>}
-                      {events.map((ev) => (
-                        <option key={ev.id} value={String(ev.id)}>{ev.name}</option>
-                      ))}
-                    </select>
-                    <span className="scan-set-symbol scan-set-input-icon right">school</span>
-                  </div>
-                </div>
-
-                <button type="submit" className="scan-set-btn-primary" disabled={creating || !scannerEventId}>
+                <button type="submit" className="scan-set-btn-primary" disabled={creating}>
                   <span className="scan-set-symbol" style={{ fontSize: '20px' }}>add</span>
                   <span>{creating ? 'جارٍ الإضافة...' : 'إضافة ماسح جديد'}</span>
                 </button>
@@ -278,7 +244,7 @@ export default function AdminScannersSettings({
                 {/* ملاحظة بعرض الصف كامل حتى لا تزيح الحقول عن محاذاتها */}
                 <p className="scan-set-hint scan-set-form-note">
                   <span className="scan-set-symbol" aria-hidden="true">info</span>
-                  يمكن تكرار اسم المستخدم بين الحفلات، لكن ليس داخل الحفل نفسه.
+                  اسم المستخدم لا يتكرر، وعدد الحسابات غير محدود.
                 </p>
               </form>
             </div>
@@ -286,23 +252,12 @@ export default function AdminScannersSettings({
             <div className="scan-set-card flush">
               <div className="scan-set-card-head padded">
                 <div className="scan-set-card-title">
-                  <h4>جدول الماسحين المعتمدين والمشرفين</h4>
+                  <h4>حسابات الماسحين</h4>
                   <span className="scan-set-count-pill">{countLabel(scannersCount, "حساب", "حسابان", "حسابات", "حساباً")}</span>
                 </div>
-                <select
-                  className="scan-set-select scan-set-list-filter"
-                  aria-label="عرض ماسحات حفل"
-                  value={listEventId}
-                  onChange={(e) => setListEventId(e.target.value)}
-                >
-                  <option value="">كل الحفلات</option>
-                  {events.map((ev) => (
-                    <option key={ev.id} value={String(ev.id)}>{ev.name}</option>
-                  ))}
-                </select>
                 <button type="button" className="scan-set-refresh-btn" onClick={() => refetchScanners()}>
                   <span className="scan-set-symbol" style={{ fontSize: '18px' }}>refresh</span>
-                  <span>تحديث الحالة الميدانية</span>
+                  <span>تحديث</span>
                 </button>
               </div>
 
@@ -314,7 +269,6 @@ export default function AdminScannersSettings({
                     <tr>
                       <th>اسم المستخدم</th>
                       <th>كلمة السر</th>
-                      <th>الحفل المخصص</th>
                       <th>تاريخ الإنشاء</th>
                       <th style={{ textAlign: 'center' }}>الإجراءات</th>
                     </tr>
@@ -322,7 +276,7 @@ export default function AdminScannersSettings({
                   <tbody>
                     {scannersLoading && (
                       <tr>
-                        <td colSpan={5} className="scan-set-empty">جارٍ التحميل...</td>
+                        <td colSpan={4} className="scan-set-empty">جارٍ التحميل...</td>
                       </tr>
                     )}
                     {!scannersLoading && scanners.map((item, index) => (
@@ -345,10 +299,6 @@ export default function AdminScannersSettings({
                           ) : (
                             <span className="scan-set-pass-missing">{NO_PASSWORD_TEXT}</span>
                           )}
-                        </td>
-
-                        <td data-label="الحفل المخصص">
-                          <span className="scan-set-college">{eventName(item.event_id)}</span>
                         </td>
 
                         <td data-label="تاريخ الإنشاء">{formatDate(item.created_at)}</td>

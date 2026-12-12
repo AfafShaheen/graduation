@@ -30,7 +30,7 @@ test('the admin sees the password as it is, can copy it, and an old account says
   assert.ok(page.includes('handleResetPassword(item)') && page.includes('resetScannerPassword(item.id)'));
   assert.ok(!page.includes('type="password"'), 'the field of the new password is readable');
   assert.ok(page.includes('generateScannerPassword()'));
-  assert.ok(page.includes('colSpan={5}'), 'the table has five columns now');
+  assert.ok(page.includes('colSpan={4}'), 'name, password, date, actions');
 });
 
 test('the new password stays on screen long enough to be read', () => {

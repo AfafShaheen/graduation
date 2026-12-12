@@ -27,7 +27,7 @@ class ScannerTokenResponse(BaseModel):
     expires_in: int
     refresh_token: str
     refresh_expires_in: int
-    event: EventBrief
+    event: Optional[EventBrief] = None  # always empty: an account scans every ceremony
 
 
 class RefreshRequest(BaseModel):
@@ -57,7 +57,8 @@ class ScanResponse(BaseModel):
     decision: str
     message: str
     code_type: Optional[QrCodeTypeEnum] = None
-    graduate_name: Optional[str] = None  # name and surname on the ticket (this ceremony only)
+    graduate_name: Optional[str] = None  # name and surname on the ticket
     companion_number: Optional[int] = None  # which companion, for a companion's code
     companions_count: Optional[int] = None  # of how many
-    ticket_event_name: Optional[str] = None  # the other ceremony, for a ticket of another one
+    ticket_event_name: Optional[str] = None  # the ceremony of the ticket
+    college_name: Optional[str] = None  # the college of the graduate

@@ -5,12 +5,15 @@ from app.core.deps import get_current_admin
 from app.schemas.university_files import (
     UniversityFileListResponse,
     UniversityFileLinkRequest,
+    UniversityStudentCreate,
+    UniversityStudentResponse,
 )
 from app.services.university_files_service import (
     list_university_files,
     upload_university_file,
     link_university_file,
     delete_university_file,
+    add_student,
 )
 
 router = APIRouter(prefix="/api/admin", tags=["Admin University Data Files"])
@@ -42,6 +45,20 @@ async def link_file(
     admin: dict = Depends(get_current_admin),
 ):
     return await link_university_file(file_id, payload.event_id, admin, db)
+
+
+@router.post(
+    "/university-files/{file_id}/students",
+    response_model=UniversityStudentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_file_student(
+    file_id: int,
+    payload: UniversityStudentCreate,
+    db: AsyncSession = Depends(get_db),
+    admin: dict = Depends(get_current_admin),
+):
+    return await add_student(file_id, payload, admin, db)
 
 
 @router.delete("/university-files/{file_id}", status_code=status.HTTP_200_OK)

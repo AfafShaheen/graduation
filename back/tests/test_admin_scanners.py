@@ -44,17 +44,8 @@ async def test_create_scanner_returns_public_fields(client, make_admin, make_eve
     # the password is shown to the admin as it was typed; the hash never leaves
     assert set(body.keys()) == {"id", "username", "event_id", "created_at", "password"}
     assert body["username"] == "scanner_a"
-    assert body["event_id"] == event.id
+    assert body["event_id"] is None
     assert "hash" not in response.text
-
-
-async def test_create_scanner_unknown_event_404(client, make_admin):
-    headers, _ = await _admin_headers(client, make_admin)
-    response = await client.post(
-        "/api/admin/scanners", json=_create_body(999999), headers=headers
-    )
-    assert response.status_code == 404
-    assert response.json()["detail"] == messages.EVENT_NOT_FOUND
 
 
 async def test_create_scanner_duplicate_username_409(client, make_admin, make_event):
@@ -71,31 +62,6 @@ async def test_create_scanner_duplicate_username_409(client, make_admin, make_ev
     )
     assert second.status_code == 409
     assert second.json()["detail"] == messages.SCANNER_USERNAME_TAKEN
-
-
-async def test_create_scanner_same_username_in_different_events(
-    client, make_admin, make_event
-):
-    headers, _ = await _admin_headers(client, make_admin)
-    event_one = await make_event(name="حفل 1")
-    event_two = await make_event(name="حفل 2")
-
-    first = await client.post(
-        "/api/admin/scanners",
-        json=_create_body(event_one.id, username="shared_scanner"),
-        headers=headers,
-    )
-    second = await client.post(
-        "/api/admin/scanners",
-        json=_create_body(event_two.id, username="shared_scanner"),
-        headers=headers,
-    )
-
-    assert first.status_code == 201, first.text
-    assert second.status_code == 201, second.text
-    assert first.json()["event_id"] == event_one.id
-    assert second.json()["event_id"] == event_two.id
-    assert first.json()["id"] != second.json()["id"]
 
 
 async def test_create_scanner_concurrent_duplicate_gives_one_success(
@@ -138,36 +104,6 @@ async def test_create_scanner_validation(client, make_admin, make_event):
         headers=headers,
     )
     assert extra_field.status_code == 422
-
-
-async def test_list_scanners_filter(client, make_admin, make_event):
-    headers, _ = await _admin_headers(client, make_admin)
-    event_one = await make_event(name="حفل 1")
-    event_two = await make_event(name="حفل 2")
-
-    await client.post(
-        "/api/admin/scanners",
-        json=_create_body(event_one.id, username="scan_one"),
-        headers=headers,
-    )
-    await client.post(
-        "/api/admin/scanners",
-        json=_create_body(event_two.id, username="scan_two"),
-        headers=headers,
-    )
-
-    all_response = await client.get("/api/admin/scanners", headers=headers)
-    assert all_response.status_code == 200
-    assert {item["username"] for item in all_response.json()} == {"scan_one", "scan_two"}
-
-    filtered = await client.get(
-        "/api/admin/scanners", params={"event_id": event_one.id}, headers=headers
-    )
-    assert filtered.status_code == 200
-    items = filtered.json()
-    assert len(items) == 1
-    assert items[0]["username"] == "scan_one"
-    assert "hash" not in filtered.text
 
 
 async def test_delete_scanner(client, make_admin, make_event, db):

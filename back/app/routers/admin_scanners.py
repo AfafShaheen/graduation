@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -25,11 +25,10 @@ async def create_scanner(
 
 @router.get("", response_model=list[ScannerResponse], status_code=status.HTTP_200_OK)
 async def list_scanners(
-    event_id: int | None = Query(None),
     db: AsyncSession = Depends(get_db),
     admin: dict = Depends(get_current_admin),
 ):
-    return await list_scanners_service(db, event_id)
+    return await list_scanners_service(db)
 
 
 @router.post("/{scanner_id}/reset-password", response_model=ScannerResponse, status_code=status.HTTP_200_OK)

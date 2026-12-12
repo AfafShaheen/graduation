@@ -1,7 +1,7 @@
 ﻿import { useEffect, useState, useCallback } from "react";
 import { adminRequest, ApiError } from "../../../api/admin.js";
 
-export function useAdminScanners(eventId = null) {
+export function useAdminScanners() {
   const [scanners, setScanners] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -10,15 +10,14 @@ export function useAdminScanners(eventId = null) {
     setLoading(true);
     setError(null);
     try {
-      const query = eventId ? { event_id: eventId } : {};
-      const res = await adminRequest("/api/admin/scanners", { query });
+      const res = await adminRequest("/api/admin/scanners");
       setScanners(res || []);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "حدث خطأ غير متوقع.");
     } finally {
       setLoading(false);
     }
-  }, [eventId]);
+  }, []);
 
   useEffect(() => {
     fetchScanners();

@@ -74,7 +74,11 @@ async def seed(
 
     async def account(uid, college=college_a, verified=True):
         return await make_graduate(
-            college.id, university_id=uid, email_verified=verified
+            college.id,
+            university_id=uid,
+            email_verified=verified,
+            full_name=people[uid].full_name,  # the account is created from the file's record
+            father_name=people[uid].father_name,
         )
 
     people = {}
@@ -570,3 +574,51 @@ async def test_export_refuses_a_huge_result(client, seed, monkeypatch):
     response = await client.get("/api/admin/roster/export", headers=seed["headers"])
     assert response.status_code == 400
     assert response.json()["detail"]
+
+
+# ------------------------------------------------- the account's own name and phone
+
+
+async def test_an_edited_name_shows_in_the_list_the_search_and_the_file(client, seed):
+    h = seed["headers"]
+    edited = await client.put(
+        f"/api/admin/graduates/{seed['graduates']['1005'].id}/name",
+        json={"first_name": "ريمة", "last_name": "الأحمد", "father_name": "إبراهيم"},
+        headers=h,
+    )
+    assert edited.status_code == 200, edited.text
+
+    # found by the new name (typed with or without the hamza) and by the file's one
+    for term in ("الأحمد", "الاحمد", "ريم حسن"):
+        body = await _roster(client, h, search=term)
+        assert _uids(body) == ["1005"], term
+        assert body["items"][0]["full_name"] == "ريمة الأحمد"
+        assert body["items"][0]["father_name"] == "إبراهيم"
+
+    sheet = _sheet(
+        await client.get("/api/admin/roster/export", params={"search": "الأحمد"}, headers=h)
+    )
+    col = {c.value: i for i, c in enumerate(sheet[1])}
+    row = [c.value for c in sheet[2]]
+    assert row[col["الاسم الكامل"]] == "ريمة الأحمد"
+    assert row[col["اسم الأب"]] == "إبراهيم"
+
+
+async def test_export_carries_the_phone_the_graduate_registered_with(client, db, seed):
+    record = seed["people"]["1001"]  # not registered: only the file can know a phone
+    await db.execute(
+        update(UniversityRecordModel)
+        .where(UniversityRecordModel.id == record.id)
+        .values(phone="0933000111")
+    )
+    await db.commit()
+
+    sheet = _sheet(await client.get("/api/admin/roster/export", headers=seed["headers"]))
+    col = {c.value: i for i, c in enumerate(sheet[1])}
+    rows = {r[col["الرقم الجامعي"]].value: r for r in sheet.iter_rows(min_row=2)}
+    registered = rows["1005"][col["رقم الهاتف"]]
+    assert registered.value == seed["graduates"]["1005"].phone
+    assert registered.data_type == "s"  # the leading zero stays
+    assert rows["1001"][col["رقم الهاتف"]].value == "0933000111"
+    assert not rows["2001"][col["رقم الهاتف"]].value
+

@@ -20,10 +20,3 @@ test('on the rejected page the options come after the reason, in the page, never
   assert.ok(page.indexOf('or-reason-desc') < page.indexOf('<RejectionOptions'), 'the reason is above the options');
 });
 
-test('the admin scanners table lists every ceremony unless a filter is chosen, apart from the creation form', () => {
-  const page = read('pages/admin/AdminScannersSettings.jsx');
-  assert.ok(page.includes("const [listEventId, setListEventId] = useState('')"));
-  assert.ok(page.includes('useAdminScanners(listEventId || null)'));
-  assert.ok(!page.includes('useAdminScanners(scannerEventId'), 'the creation form no longer narrows the table');
-  assert.ok(page.includes('<option value="">كل الحفلات</option>'));
-});

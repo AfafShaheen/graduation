@@ -85,10 +85,10 @@ async def test_create_list_and_nothing_secret_comes_back(client, db, make_event,
     created = await _create_scanner(client, admin_headers, event.id)
     assert created.status_code == 201, created.text
     body = created.json()
-    assert body["username"] == "gate1" and body["event_id"] == event.id
+    assert body["username"] == "gate1" and body["event_id"] is None
     assert "hash" not in str(body).lower(), "the hash never leaves; the password itself is shown to the admin"
 
-    listed = await client.get("/api/admin/scanners", params={"event_id": event.id}, headers=admin_headers)
+    listed = await client.get("/api/admin/scanners", headers=admin_headers)
     assert [s["username"] for s in listed.json()] == ["gate1"]
     assert "hash" not in listed.text.lower()
 
@@ -99,13 +99,12 @@ async def test_create_list_and_nothing_secret_comes_back(client, db, make_event,
 async def test_creation_rules(client, make_event, admin_headers):
     event = await make_event()
     assert (await _create_scanner(client, admin_headers, event.id)).status_code == 201
-    assert (await _create_scanner(client, admin_headers, event.id)).status_code == 409, "same username on the same event"
+    assert (await _create_scanner(client, admin_headers, event.id)).status_code == 409, "the same username"
 
     for bad_name in ("ab", "with space", "عربي123", "a" * 51, "bad/slash"):
         assert (await _create_scanner(client, admin_headers, event.id, username=bad_name)).status_code == 422, bad_name
     for weak in ("short1A", "NoDigitsHere", "12345678", ""):
         assert (await _create_scanner(client, admin_headers, event.id, username="weak1", password=weak)).status_code == 422, weak
-    assert (await _create_scanner(client, admin_headers, 999999, username="ghost1")).status_code == 404
 
     extra = await client.post(
         "/api/admin/scanners",
@@ -113,13 +112,6 @@ async def test_creation_rules(client, make_event, admin_headers):
         headers=admin_headers,
     )
     assert extra.status_code == 422
-
-
-async def test_the_same_username_may_exist_on_two_events(client, make_event, admin_headers):
-    a = await make_event(name="حفل أ")
-    b = await make_event(name="حفل ب")
-    assert (await _create_scanner(client, admin_headers, a.id, "shared1")).status_code == 201
-    assert (await _create_scanner(client, admin_headers, b.id, "shared1", password="Other" + "Pass" + "1234")).status_code == 201
 
 
 async def test_only_an_admin_can_create_list_or_delete(client, make_event, admin_headers):
@@ -135,10 +127,10 @@ async def test_only_an_admin_can_create_list_or_delete(client, make_event, admin
 
 
 # ------------------------------------------------------------------ logging in
-async def test_login_gives_the_event_and_a_working_session(client, make_event, admin_headers):
+async def test_login_gives_a_working_session(client, make_event, admin_headers):
     event = await make_event()
     scanner_id, gate, login = await _gate(client, admin_headers, event)
-    assert login["event"]["id"] == event.id and login["expires_in"] == 12 * 3600
+    assert login["event"] is None and login["expires_in"] == 12 * 3600
     assert login["refresh_token"]
     assert (await _scan(client, gate, "KM1234567")).status_code == 200
 
@@ -244,9 +236,9 @@ async def test_unknown_foreign_and_unconfirmed_codes(client, db, make_event, mak
 
     _, _, codes = await _ticket(db, make_college, make_graduate, make_ticket, event, "800003")
     grad_code, _ = _by_type(codes)
-    wrong = await _scan(client, other_gate, grad_code.code_value)  # a gate of another ceremony
-    assert wrong.json()["decision"] == "WRONG_EVENT"
-    assert (await _scan(client, gate, grad_code.code_value)).json()["decision"] == "SUCCESS", "the wrong gate consumed nothing"
+    first = await _scan(client, other_gate, grad_code.code_value)  # an account made for another ceremony
+    assert first.json()["decision"] == "SUCCESS"
+    assert (await _scan(client, gate, grad_code.code_value)).json()["decision"] == "ALREADY_USED"
 
 
 async def test_a_payment_reverted_after_issuing_stops_the_codes(client, db, make_event, make_college, make_graduate, make_ticket, admin_headers):
@@ -278,11 +270,12 @@ async def test_the_answer_names_the_ticket_but_holds_nothing_else_personal(clien
     grad_code, _ = _by_type(codes)
     resp = await _scan(client, gate, grad_code.code_value)
     body = resp.json()
-    assert set(body) <= {"valid", "decision", "message", "code_type", "graduate_name", "companion_number", "companions_count", "ticket_event_name"}
+    assert set(body) <= {"valid", "decision", "message", "code_type", "graduate_name", "companion_number", "companions_count", "ticket_event_name", "college_name"}
     assert body["graduate_name"] == _name_of(graduate)
     # a name and a surname, nothing that identifies the person any further
     for secret in (graduate.university_id, graduate.email, graduate.phone):
-        assert secret and secret not in resp.text, secret
+        rest = {k: v for k, v in body.items() if k != "college_name"}  # the fixture names the college after the id
+        assert secret and secret not in str(rest), secret
 
 
 async def test_the_volunteer_sees_whose_ticket_it_is_and_which_companion(client, db, make_event, make_college, make_graduate, make_ticket, admin_headers):
@@ -322,26 +315,6 @@ async def test_a_ticket_not_confirmed_still_says_whose_it_is_and_an_unknown_code
 
 
 # ------------------------------------------------------------------ one scanner, one ceremony
-async def test_a_scanner_of_one_ceremony_cannot_scan_the_tickets_of_another(client, db, make_event, make_college, make_graduate, make_ticket, admin_headers):
-    """Engineering and the Institute are two ceremonies: each gate admits only its own."""
-    engineering = await make_event(name="حفل الهندسة")
-    institute = await make_event(name="حفل المعهد")
-    _, engineering_gate, _ = await _gate(client, admin_headers, engineering, "eng1")
-    _, institute_gate, _ = await _gate(client, admin_headers, institute, "inst1")
-    graduate, _, codes = await _ticket(db, make_college, make_graduate, make_ticket, institute, "800013")
-    grad_code, companions = _by_type(codes)
-
-    refused = (await _scan(client, engineering_gate, grad_code.code_value)).json()
-    assert refused["valid"] is False and refused["decision"] == "WRONG_EVENT"
-    assert refused["ticket_event_name"] == "حفل المعهد", "the volunteer can send the person to the right gate"
-    assert refused.get("graduate_name") is None, "no name is shown for another ceremony's ticket"
-    assert (await _scan(client, engineering_gate, companions[0].short_code)).json()["decision"] == "WRONG_EVENT"
-    await db.refresh(grad_code)
-    assert grad_code.scanned_at is None, "the wrong gate consumed nothing"
-
-    assert (await _scan(client, institute_gate, grad_code.code_value)).json()["decision"] == "SUCCESS"
-
-
 async def test_two_colleges_of_one_ceremony_share_the_same_gates(client, db, make_event, make_college, make_graduate, make_ticket, admin_headers):
     """A ceremony may hold several colleges: a scanner of that ceremony admits all of them."""
     event = await make_event(name="حفل مشترك")

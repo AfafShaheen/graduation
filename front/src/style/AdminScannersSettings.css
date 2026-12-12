@@ -818,7 +818,9 @@
     .scan-set-main-canvas { margin-right: var(--adm-sb-width, 288px); padding: 32px; gap: 28px; }
     .scan-set-hero-titles h3 { font-size: 28px; line-height: 38px; }
   
-    .scan-set-form-grid { grid-template-columns: repeat(4, 1fr); }
+    .scan-set-form-grid { grid-template-columns: 1fr 1fr auto; align-items: start; }
+    /* the button lines up with the two inputs, under their labels */
+    .scan-set-form-grid > .scan-set-btn-primary { margin-top: 26px; }
     .scan-set-settings-grid { grid-template-columns: 7fr 5fr; gap: 24px; }
   
     .scan-set-table-wrapper { overflow-x: auto; }

@@ -47,13 +47,14 @@ async def scan_service(db: AsyncSession, code: str, scanner: ScannerModel) -> di
         "message": result.message,
         "code_type": result.code_type.value if result.code_type else None,
     }
-    # the volunteer sees whose ticket it is (name and surname only) and which companion; the
-    # name of another ceremony is given so the person can be sent there
+    # the volunteer sees whose ticket it is (name and surname only), which companion, and the
+    # college and ceremony to check the person against
     for key, value in (
         ("graduate_name", result.graduate_name),
         ("companion_number", result.companion_number),
         ("companions_count", result.companions_count),
         ("ticket_event_name", result.ticket_event_name),
+        ("college_name", result.college_name),
     ):
         if value is not None:
             response[key] = value

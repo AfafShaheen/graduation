@@ -4,7 +4,8 @@ import '../../style/ScanSuccessResult.css';
 import '../../style/BrandHeader.css';
 import unionLogo from '../../assets/only-logo.png';
 import { CEREMONY_TITLE, BATCH_BADGE } from '../../config/brand';
-import { scanWho } from '../../utils/scanWho';
+import { scanPlace, scanWho } from '../../utils/scanWho';
+import ScanPlace from '../../components/ScanPlace';
 
 const PREVIEW_RESULT = {
   message: "معاينة ناجحة",
@@ -29,6 +30,7 @@ export default function ScanSuccessResult({
   const data = result || location.state?.result || PREVIEW_RESULT;
   const isGraduate = data.code_type !== 'COMPANION';
   const who = scanWho(data);
+  const place = scanPlace(data);
 
   const handleNext = () => {
     if (onNextScan) {
@@ -129,6 +131,7 @@ export default function ScanSuccessResult({
                 {who.isCompanion && <span className="scan-res-who-sub">{who.label}</span>}
               </div>
             )}
+            <ScanPlace place={place} />
           </section>
 
           {/* زر المسح التالي */}

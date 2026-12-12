@@ -205,7 +205,7 @@ async def test_scan_twice_is_already_used(
     assert second.decision is ScanDecision.ALREADY_USED
 
 
-async def test_scan_from_other_event_is_rejected(
+async def test_an_account_of_another_ceremony_scans_the_code(
     db, make_event, make_college, make_graduate, make_ticket, make_admin, make_scanner
 ):
     event, _grad, ticket = await _setup_ticket(
@@ -221,7 +221,7 @@ async def test_scan_from_other_event_is_rejected(
     result = await scan_qr_code(db, str(graduate_code.code_value), scanner.id)
     await db.commit()
 
-    assert result.decision is ScanDecision.WRONG_EVENT
+    assert result.decision is ScanDecision.SUCCESS
 
 
 async def test_scan_non_confirmed_ticket_is_rejected(

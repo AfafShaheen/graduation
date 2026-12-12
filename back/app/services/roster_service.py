@@ -82,6 +82,7 @@ _EXPORT_HEADERS = (
     "الحفل",
     "الملف المرفوع",
     "الاسم الكامل",
+    "رقم الهاتف",
     "الرقم الجامعي",
     "اسم الأب",
     "اسم الأم",
@@ -121,6 +122,17 @@ class RosterFilters:
     entry: str | None = None  # entered | not_entered
     ticket_type: str | None = None  # none | one | two | three (companions)
     shield: str | None = None  # with | without
+
+
+# A registered person is shown by the account: the names he typed, or the admin's
+# correction. The file's record is never changed (registration matches against it).
+_SHOWN_NAME = func.coalesce(GraduateModel.full_name, UniversityRecordModel.full_name)
+_SHOWN_FATHER = func.coalesce(GraduateModel.father_name, UniversityRecordModel.father_name)
+_SHOWN_PHONE = func.coalesce(GraduateModel.phone, UniversityRecordModel.phone)
+
+# typed names keep their spelling, so unify it in SQL the way normalize_arabic does
+_TYPED_LETTERS = "أإآةىیک"
+_UNIFIED_LETTERS = "اااهييك"
 
 
 class _Parts:
@@ -198,11 +210,14 @@ def _conditions(f: RosterFilters, parts: _Parts) -> List[Any]:
 
     term = (f.search or "").strip()
     if term:
-        # Names are stored normalised (see the importer), so normalise the term.
+        # The file's names are stored normalised (see the importer), so normalise the term.
         like = f"%{escape_like(normalize_arabic(term))}%"
         conds.append(
             or_(
                 r.full_name.ilike(like, escape="\\"),
+                func.translate(GraduateModel.full_name, _TYPED_LETTERS, _UNIFIED_LETTERS).ilike(
+                    like, escape="\\"
+                ),
                 r.university_id.ilike(like, escape="\\"),
             )
         )
@@ -271,6 +286,9 @@ def _select_columns(parts: _Parts):
         GraduateModel.id.label("graduate_id"),
         GraduateModel.email.label("email"),
         GraduateModel.email_verified.label("email_verified"),
+        _SHOWN_NAME.label("shown_name"),
+        _SHOWN_FATHER.label("shown_father"),
+        _SHOWN_PHONE.label("shown_phone"),
         TicketModel.id.label("ticket_id"),
         TicketModel.status.label("ticket_status"),
         TicketModel.companions_count.label("companions_count"),
@@ -287,7 +305,7 @@ def _select_columns(parts: _Parts):
 
 
 def _ordered(stmt):
-    return stmt.order_by(UniversityRecordModel.full_name, UniversityRecordModel.id)
+    return stmt.order_by(_SHOWN_NAME, UniversityRecordModel.id)
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -348,8 +366,8 @@ def _item(row) -> Dict[str, Any]:
         "event_id": rec.event_id,
         "event_name": row.event_name,
         "university_id": rec.university_id,
-        "full_name": rec.full_name,
-        "father_name": rec.father_name,
+        "full_name": row.shown_name,
+        "father_name": row.shown_father,
         "mother_name": rec.mother_name,
         "gender": rec.gender,
         "college_id": rec.college_id,
@@ -470,42 +488,43 @@ async def export_roster(
             _string_cell(ws, row_idx, 1, item["event_name"])
             _string_cell(ws, row_idx, 2, item["file_name"])
             _string_cell(ws, row_idx, 3, item["full_name"])
-            _string_cell(ws, row_idx, 4, item["university_id"])
-            _string_cell(ws, row_idx, 5, item["father_name"])
-            _string_cell(ws, row_idx, 6, item["mother_name"])
-            _string_cell(ws, row_idx, 7, item["gender"])
-            _string_cell(ws, row_idx, 8, item["college_name"])
-            _string_cell(ws, row_idx, 9, item["major_name"])
-            _string_cell(ws, row_idx, 10, _top_label(eff))
-            _string_cell(ws, row_idx, 11, REGISTRATION_LABELS[reg["state"]])
-            _string_cell(ws, row_idx, 12, reg["email"])
+            _string_cell(ws, row_idx, 4, row.shown_phone)
+            _string_cell(ws, row_idx, 5, item["university_id"])
+            _string_cell(ws, row_idx, 6, item["father_name"])
+            _string_cell(ws, row_idx, 7, item["mother_name"])
+            _string_cell(ws, row_idx, 8, item["gender"])
+            _string_cell(ws, row_idx, 9, item["college_name"])
+            _string_cell(ws, row_idx, 10, item["major_name"])
+            _string_cell(ws, row_idx, 11, _top_label(eff))
+            _string_cell(ws, row_idx, 12, REGISTRATION_LABELS[reg["state"]])
+            _string_cell(ws, row_idx, 13, reg["email"])
             _string_cell(
                 ws,
                 row_idx,
-                13,
+                14,
                 "" if reg["email_verified"] is None else ("نعم" if reg["email_verified"] else "لا"),
             )
             _string_cell(
                 ws,
                 row_idx,
-                14,
+                15,
                 TICKET_LABELS[row.ticket_status] if ticket else "لا توجد تذكرة",
             )
-            _number_cell(ws, row_idx, 15, ticket["companions_count"] if ticket else None)
-            _string_cell(ws, row_idx, 16, ticket["seat"] if ticket else "")
-            _string_cell(ws, row_idx, 17, PAYMENT_LABELS[pay["state"]])
-            _number_cell(ws, row_idx, 18, pay["amount"])
-            _number_cell(ws, row_idx, 19, ticket["price"] if ticket else None)
-            _string_cell(ws, row_idx, 20, "نعم" if pay["mismatch"] else "")
-            _string_cell(ws, row_idx, 21, "دخل" if entry["entered"] else "لم يدخل")
-            _string_cell(ws, row_idx, 22, entry["at"])
+            _number_cell(ws, row_idx, 16, ticket["companions_count"] if ticket else None)
+            _string_cell(ws, row_idx, 17, ticket["seat"] if ticket else "")
+            _string_cell(ws, row_idx, 18, PAYMENT_LABELS[pay["state"]])
+            _number_cell(ws, row_idx, 19, pay["amount"])
+            _number_cell(ws, row_idx, 20, ticket["price"] if ticket else None)
+            _string_cell(ws, row_idx, 21, "نعم" if pay["mismatch"] else "")
+            _string_cell(ws, row_idx, 22, "دخل" if entry["entered"] else "لم يدخل")
+            _string_cell(ws, row_idx, 23, entry["at"])
             _string_cell(
                 ws,
                 row_idx,
-                23,
+                24,
                 ("يدوي" if entry["manual"] else "ماسح") if entry["entered"] else "",
             )
-            _string_cell(ws, row_idx, 24, messages.shield_label(ticket["has_shield"]) if ticket else "")
+            _string_cell(ws, row_idx, 25, messages.shield_label(ticket["has_shield"]) if ticket else "")
 
         ws.freeze_panes = "A2"
         buffer = BytesIO()

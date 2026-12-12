@@ -89,7 +89,7 @@ async def test_reset_gives_a_new_password_shown_as_it_is_and_the_old_one_stops(c
     assert (await client.post("/api/scanner/auth/refresh", json={"refresh_token": login.json()["refresh_token"]})).status_code == 401
 
     rows = (await db.execute(select(AuditLogModel).where(AuditLogModel.action == "SCANNER_PASSWORD_RESET"))).scalars().all()
-    assert len(rows) == 1 and new not in (rows[0].details or "") and rows[0].event_id == event.id
+    assert len(rows) == 1 and new not in (rows[0].details or "") and rows[0].event_id is None
 
 
 async def test_the_admin_may_choose_the_new_password_but_it_must_pass_the_policy(client, make_event, admin_headers):

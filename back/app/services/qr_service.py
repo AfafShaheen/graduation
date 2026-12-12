@@ -35,9 +35,9 @@ from app.core.messages import (
     SCAN_TICKET_NOT_CONFIRMED,
     SCAN_UNKNOWN,
     SCAN_VALID,
-    SCAN_WRONG_EVENT,
 )
 from app.core.short_code import normalize_short_code, random_short_code
+from app.models.college import CollegeModel
 from app.models.event import EventModel
 from app.models.graduate import GraduateModel
 from app.models.qr_code import QrCodeModel, QrCodeTypeEnum
@@ -71,13 +71,13 @@ class ScanResult:
     graduate_id: int | None = None
     code_type: QrCodeTypeEnum | None = None
     ticket_id: int | None = None
-    # What the volunteer at the door needs to see (set only when the code belongs to this scanner's
-    # ceremony): whose ticket it is, and which companion of how many. Never an id, e-mail or phone.
+    # What the volunteer at the door needs to see: whose ticket it is, which companion of how many,
+    # and the college and ceremony to check the person against. Never an id, e-mail or phone.
     graduate_name: str | None = None
     companion_number: int | None = None
     companions_count: int | None = None
-    # For a ticket of ANOTHER ceremony: the name of that ceremony, so the person can be directed there.
     ticket_event_name: str | None = None
+    college_name: str | None = None
 
 
 class QrServiceError(Exception):
@@ -116,7 +116,8 @@ async def _audit_scan(
     Every attempt is logged — success and failure alike — so the audit trail
     shows what a scanner presented even when no code was consumed.
     """
-    scanner = await db.get(ScannerModel, scanner_id)
+    # the log belongs to the ceremony of the ticket, not of the account
+    ticket = await db.get(TicketModel, result.ticket_id) if result.ticket_id is not None else None
     await record_audit(
         db,
         actor_type=ActorType.SCANNER,
@@ -124,7 +125,7 @@ async def _audit_scan(
         action="qr_scanned",
         target=target,
         details=result.decision.value,
-        event_id=scanner.event_id if scanner is not None else None,
+        event_id=ticket.event_id if ticket is not None else None,
         graduate_id=result.graduate_id,
         ticket_id=result.ticket_id,
     )
@@ -237,7 +238,13 @@ async def _who(db: AsyncSession, ticket: TicketModel, qr_record: QrCodeModel) ->
     name = None
     if graduate is not None:
         name = " ".join(p for p in (graduate.first_name, graduate.last_name) if p) or graduate.full_name
-    who: dict = {"graduate_name": name}
+    college = await db.get(CollegeModel, graduate.college_id) if graduate is not None else None
+    event = await db.get(EventModel, ticket.event_id)
+    who: dict = {
+        "graduate_name": name,
+        "college_name": college.name if college is not None else None,
+        "ticket_event_name": event.name if event is not None else None,
+    }
     if qr_record.code_type == QrCodeTypeEnum.COMPANION:
         companion_ids = (
             await db.execute(
@@ -264,12 +271,11 @@ async def scan_qr_code(
     most relevant reason:
 
     1. ``NOT_FOUND``            — unknown or malformed value.
-    2. ``WRONG_EVENT``          — the code belongs to another event.
-    3. ``TICKET_NOT_CONFIRMED`` — the underlying ticket is not CONFIRMED.
-    4. ``ALREADY_USED``         — the code already carries a ``scanned_at``.
-    5. ``NOT_ACTIVATED``        — a COMPANION code whose graduate has not been
+    2. ``TICKET_NOT_CONFIRMED`` — the underlying ticket is not CONFIRMED.
+    3. ``ALREADY_USED``         — the code already carries a ``scanned_at``.
+    4. ``NOT_ACTIVATED``        — a COMPANION code whose graduate has not been
                                   scanned yet.
-    6. ``SUCCESS``              — the code is consumed and (for a GRADUATE
+    5. ``SUCCESS``              — the code is consumed and (for a GRADUATE
                                   code) its COMPANION codes are activated.
 
     The QR row is locked with ``FOR UPDATE`` for the whole decision so two
@@ -302,20 +308,6 @@ async def scan_qr_code(
     scanner = await db.get(ScannerModel, scanner_id)
     if scanner is None:
         raise ScannerNotFoundError(scanner_id)
-    if scanner.event_id != ticket.event_id:
-        other_event = await db.get(EventModel, ticket.event_id)
-        result = ScanResult(
-            ScanDecision.WRONG_EVENT,
-            SCAN_WRONG_EVENT,
-            qr_record.id,
-            ticket.graduate_id,
-            qr_record.code_type,
-            ticket.id,
-            ticket_event_name=other_event.name if other_event is not None else None,
-        )
-        await _audit_scan(db, scanner_id, str(value), result)
-        return result
-
     who = await _who(db, ticket, qr_record)
 
     if ticket.status != TicketStatusEnum.CONFIRMED:
@@ -370,6 +362,7 @@ async def scan_qr_code(
         qr_record.id,
         ticket.graduate_id,
         qr_record.code_type,
+        ticket.id,
         **who,
     )
     await _audit_scan(db, scanner_id, str(value), result)

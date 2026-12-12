@@ -170,6 +170,7 @@ AUDIT_ACTION_LABELS = {
     "UPLOAD_UNIVERSITY_FILE": "رفع ملف جامعي",
     "DELETE_UNIVERSITY_FILE": "حذف ملف جامعي",
     "DELETE_UNIVERSITY_RECORD": "حذف سجل جامعي",
+    "ADD_UNIVERSITY_STUDENT": "إضافة طالب يدوياً",
     "UPDATE_EMAIL": "تعديل بريد إلكتروني",
     "UPDATE_NAME": "تعديل اسم خريج",
     "MANUAL_CHECK_IN": "تسجيل دخول يدوي",

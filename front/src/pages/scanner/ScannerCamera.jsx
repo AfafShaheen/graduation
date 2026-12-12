@@ -4,11 +4,10 @@ import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import '../../style/ScannerCamera.css';
 import unionLogo from '../../assets/only-logo.png';
 import { request } from '../../api/client';
-import { getScannerToken, hasScannerSession, clearScannerSession, getScannerEvent } from '../../api/session';
+import { getScannerToken, hasScannerSession, clearScannerSession } from '../../api/session';
 import ScanSuccessResult from './ScanSuccessResult';
 import ScanErrorResult from './ScanErrorResult';
 import WrongCeremoniesWarning from './WrongCeremoniesWarning';
-import { eventTitle, formatEventDate } from '../../utils/eventLabel';
 import { CEREMONY_TITLE } from '../../config/brand';
 import { cameraErrorText } from '../../utils/cameraError';
 import useDialogA11y from '../../hooks/useDialogA11y';
@@ -17,9 +16,6 @@ import { scannableCode } from '../../utils/shortCode';
 
 export default function ScannerCamera({ onLogout }) {
   const navigate = useNavigate();
-  const eventInfo = getScannerEvent();
-  const eventName = eventTitle(eventInfo) || 'بوابة المسح الميداني';
-  const eventDate = formatEventDate(eventInfo?.event_date);
 
   const [isTorchActive, setIsTorchActive] = useState(false);
   const [hasTorch, setHasTorch] = useState(false);
@@ -392,8 +388,7 @@ export default function ScannerCamera({ onLogout }) {
             <img className="scan-cam-header-logo" src={unionLogo} alt="شعار اتحاد الطلبة" />
             <div>
               <h1 className="scan-cam-header-title">ماسح التذاكر — جامعة حمص</h1>
-              <p className="scan-cam-header-sub">{eventName}</p>
-              {eventDate && <p className="scan-cam-header-sub scan-cam-header-date" dir="ltr">{eventDate}</p>}
+              <p className="scan-cam-header-sub">كل الحفلات وكل الكليات</p>
             </div>
           </div>
 
@@ -427,7 +422,7 @@ export default function ScannerCamera({ onLogout }) {
               <span className="scan-cam-pulse-ring"></span>
               <span className="scan-cam-pulse-core"></span>
             </span>
-            <span className="scan-cam-status-text">{eventInfo?.name ? eventName : 'جاهز للمسح'}</span>
+            <span className="scan-cam-status-text">جاهز للمسح</span>
           </div>
 
           <div className="scan-cam-sync-badge">
@@ -517,7 +512,7 @@ export default function ScannerCamera({ onLogout }) {
             </button>
           </div>
 
-          <p className="scan-cam-supervisor">{eventInfo?.name ? `${CEREMONY_TITLE} — ${eventName}` : 'بوابة المسح الميداني'}</p>
+          <p className="scan-cam-supervisor">{CEREMONY_TITLE}</p>
         </footer>
 
         {/* Result Overlay Sheet */}

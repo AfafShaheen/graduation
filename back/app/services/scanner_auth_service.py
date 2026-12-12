@@ -30,7 +30,6 @@ from app.core.security import (
     secret_key,
     verify_password_async,
 )
-from app.models.event import EventModel
 from app.models.scanner import ScannerModel
 from app.schemas.scanner_auth import ScannerLoginRequest
 from app.services import refresh_token_service as refresh_store
@@ -57,16 +56,11 @@ async def reset_scanner_login_failure(value: str, ip: str | None = None) -> None
 
 
 def create_scanner_access_token(scanner: ScannerModel, family: str | None = None) -> str:
-    """Build a scanner token (D11).
-
-    The event is carried for convenience only; every protected route must read
-    the scanner row from the database rather than trust this claim.
-    """
+    """Build a scanner token (D11)."""
     claims = {
         "sub": str(scanner.id),
         "scanner_id": scanner.id,
         "role": "scanner",
-        "event_id": scanner.event_id,
     }
     if family:
         claims["family"] = family
@@ -103,9 +97,6 @@ async def login_scanner(data: ScannerLoginRequest, db: AsyncSession, client_ip: 
         if await verify_password_async(data.password, scanner.password_hash)
     ]
 
-    if data.event_id is not None:
-        matches = [scanner for scanner in matches if scanner.event_id == data.event_id]
-
     if not matches:
         await increment_scanner_login_failure(username, client_ip)
         raise HTTPException(
@@ -113,36 +104,10 @@ async def login_scanner(data: ScannerLoginRequest, db: AsyncSession, client_ip: 
             detail=messages.SCANNER_LOGIN_FAILED,
         )
 
-    # two old accounts of one ceremony that differ only by capitals ("Gate1" and "gate1", allowed
-    # before the name stopped being case sensitive): the exact spelling wins, the event is not asked
-    if len(matches) > 1 and len({scanner.event_id for scanner in matches}) == 1:
-        exact = [scanner for scanner in matches if scanner.username == data.username.strip()]
-        matches = exact[:1] or sorted(matches, key=lambda scanner: scanner.id)[:1]
-
-    if len(matches) > 1:
-        matching_event_ids = [scanner.event_id for scanner in matches]
-        events = (
-            await db.execute(
-                select(EventModel)
-                .where(EventModel.id.in_(matching_event_ids))
-                .order_by(EventModel.event_date, EventModel.id)
-            )
-        ).scalars().all()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "message": messages.SCANNER_EVENT_REQUIRED,
-                "code": "SCANNER_EVENT_REQUIRED",
-                "events": [
-                    {
-                        "id": event.id,
-                        "name": event.name,
-                        "event_date": event.event_date.isoformat(),
-                    }
-                    for event in events
-                ],
-            },
-        )
+    # old accounts of different ceremonies may share a name: with the same password they can do the
+    # same things, so the exact spelling wins, then the oldest
+    exact = [scanner for scanner in matches if scanner.username == data.username.strip()]
+    matches = sorted(exact or matches, key=lambda scanner: scanner.id)
 
     scanner = matches[0]
 
@@ -150,8 +115,6 @@ async def login_scanner(data: ScannerLoginRequest, db: AsyncSession, client_ip: 
 
     family = uuid.uuid4().hex
     access_value = create_scanner_access_token(scanner, family)
-
-    event = await db.get(EventModel, scanner.event_id)
 
     refresh_value, refresh_expires_in = await _issue_refresh(scanner, family)
 
@@ -161,7 +124,7 @@ async def login_scanner(data: ScannerLoginRequest, db: AsyncSession, client_ip: 
         "expires_in": SCANNER_TOKEN_EXPIRE_HOURS * 3600,
         "refresh_token": refresh_value,
         "refresh_expires_in": refresh_expires_in,
-        "event": event,
+        "event": None,
     }
 
 
@@ -232,7 +195,6 @@ async def refresh_scanner_session(refresh_value: str, db: AsyncSession) -> dict:
     if not scanner:
         raise _session_unauthorized()
     access_value = create_scanner_access_token(scanner, family)
-    event = await db.get(EventModel, scanner.event_id)
     rotation, rotation_expires = await _issue_refresh(scanner, family, payload.get("fexp"))
     return {
         "access_token": access_value,
@@ -240,5 +202,5 @@ async def refresh_scanner_session(refresh_value: str, db: AsyncSession) -> dict:
         "expires_in": SCANNER_TOKEN_EXPIRE_HOURS * 3600,
         "refresh_token": rotation,
         "refresh_expires_in": rotation_expires,
-        "event": event,
+        "event": None,
     }

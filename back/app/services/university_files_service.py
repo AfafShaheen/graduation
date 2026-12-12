@@ -5,15 +5,20 @@ import uuid
 from typing import Any, Dict
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.digits import ascii_digits
+from app.models.college import CollegeModel
 from app.models.event import EventModel
 from app.models.graduate import GraduateModel
+from app.models.major import MajorModel
 from app.models.university_file import UniversityFileModel
 from app.models.university_record import UniversityRecordModel
 from app.services.audit_log import ActorType, record_audit
+from app.services.college_links import colleges_for_event
 from app.services.university_records_service import (
+    _IMPORT_LOCK_BASE,
     invalidate_uni_records_cache,
     parse_file,
     read_upload_limited,
@@ -93,8 +98,6 @@ async def _build_file_item(db: AsyncSession, record: UniversityFileModel) -> Dic
     college_ids = [row[0] for row in rows]
     names: Dict[int, str] = {}
     if college_ids:
-        from app.models.college import CollegeModel
-
         colleges = (
             await db.execute(
                 select(CollegeModel.id, CollegeModel.name).where(
@@ -182,6 +185,7 @@ async def _import_into_event(
         }
 
     if previous_event_id is not None and previous_event_id != event_id:
+        await _move_added_students(db, record.id, records, previous_event_id, event_id)
         # records of graduates who already registered stay: they are part of the roster
         await db.execute(
             delete(UniversityRecordModel).where(
@@ -393,3 +397,147 @@ async def delete_university_file(
         "deleted_records": deleted_records,
         "kept_registered": kept_registered,
     }
+
+
+async def _move_added_students(
+    db: AsyncSession,
+    file_id: int,
+    file_rows: list,
+    from_event_id: int,
+    to_event_id: int,
+) -> None:
+    """Carry the students added by hand along when their file moves to another ceremony.
+
+    They are the file's records that the stored file does not list, so reading the file
+    again cannot bring them back. One whose college is not in the new ceremony, or whose
+    id is already there, stays where he is.
+    """
+    listed = {ascii_digits(str(row.get("university_id", "")).strip()).removesuffix(".0") for row in file_rows}
+    college_ids = [c.id for c in await colleges_for_event(db, to_event_id)]
+    taken = set(
+        (
+            await db.execute(
+                select(UniversityRecordModel.university_id).where(
+                    UniversityRecordModel.event_id == to_event_id
+                )
+            )
+        ).scalars()
+    )
+    added = (
+        await db.execute(
+            select(UniversityRecordModel).where(
+                UniversityRecordModel.file_id == file_id,
+                UniversityRecordModel.event_id == from_event_id,
+                UniversityRecordModel.university_id.not_in(listed),
+            )
+        )
+    ).scalars().all()
+    for student in added:
+        if student.college_id in college_ids and student.university_id not in taken:
+            student.event_id = to_event_id
+    await db.flush()
+
+
+async def add_student(file_id: int, data, admin: dict, db: AsyncSession) -> Dict[str, Any]:
+    """Add one student to an imported file, checked and stored exactly like a row of it."""
+
+    def refuse(detail: str, code: int = status.HTTP_400_BAD_REQUEST):
+        raise HTTPException(status_code=code, detail=detail)
+
+    record = await db.get(UniversityFileModel, file_id)
+    if not record:
+        refuse("لم يتم العثور على الملف المحدد.", status.HTTP_404_NOT_FOUND)
+    if record.event_id is None or record.status != "imported":
+        refuse("اربط الملف بحفل أولاً، ثم أضف الطالب.")
+    event_id = record.event_id
+    college = await db.get(CollegeModel, data.college_id)
+    major = await db.get(MajorModel, data.major_id) if data.major_id else None
+    if college is None or (data.major_id and (major is None or major.college_id != college.id)):
+        refuse("الكلية أو التخصص المحدد غير صحيح.")
+
+    row = {
+        "university_id": data.university_id,
+        "first_name": data.first_name,
+        "last_name": data.last_name,
+        "father_name": data.father_name,
+        "college": college.name,
+        "gender": data.gender,
+        "gpa": data.gpa,
+        "major": major.name if major else "",
+        "phone": data.phone or "",
+    }
+    # a file that names its top students is the authority: an added student is not
+    # ranked by GPA behind its back
+    if data.top_status:
+        row["top_status"] = data.top_status
+    elif await db.scalar(
+        select(UniversityRecordModel.id)
+        .where(
+            UniversityRecordModel.file_id == record.id,
+            UniversityRecordModel.top_rank_from_file.is_not(None),
+        )
+        .limit(1)
+    ):
+        row["top_status"] = ""
+
+    errors = await validate_records([row], event_id, db)
+    if errors:
+        # the per-row messages; the summary row about colleges repeats the first one
+        messages_ = [e["message"] for e in errors if e.get("row")] or [e["message"] for e in errors]
+        refuse(" ".join(messages_))
+
+    # the same lock as an import: nobody else can add this id between the check and the insert
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(CAST(:key AS BIGINT))"),
+        {"key": _IMPORT_LOCK_BASE + int(event_id)},
+    )
+    university_id = ascii_digits(data.university_id.strip())
+    there = (
+        await db.execute(
+            select(UniversityRecordModel, CollegeModel.name, UniversityFileModel.original_name)
+            .join(CollegeModel, CollegeModel.id == UniversityRecordModel.college_id)
+            .outerjoin(UniversityFileModel, UniversityFileModel.id == UniversityRecordModel.file_id)
+            .where(
+                UniversityRecordModel.event_id == event_id,
+                UniversityRecordModel.university_id == university_id,
+            )
+            .limit(1)
+        )
+    ).first()
+    if there:
+        student, college_name, file_name = there
+        where = f"{college_name}، ملف {file_name}" if file_name else college_name
+        refuse(
+            f"الرقم الجامعي {university_id} موجود بالفعل في هذا الحفل: {student.full_name} ({where}).",
+            status.HTTP_409_CONFLICT,
+        )
+
+    counts = await upsert_records([row], event_id, db, file_id=record.id)
+    if not counts["added"]:
+        refuse("تعذّرت إضافة الطالب.")
+    await db.flush()
+    student = (
+        await db.execute(
+            select(UniversityRecordModel).where(
+                UniversityRecordModel.event_id == event_id,
+                UniversityRecordModel.university_id == university_id,
+            )
+        )
+    ).scalar_one()
+    result = {
+        "record_id": student.id,
+        "university_id": university_id,
+        "full_name": student.full_name,
+    }
+    await record_audit(
+        db,
+        ActorType.ADMIN,
+        admin["admin_id"],
+        "ADD_UNIVERSITY_STUDENT",
+        f"file_id={file_id}",
+        f"Added university_id={university_id} by hand",
+        event_id=event_id,
+    )
+    await db.commit()
+    await invalidate_uni_records_cache(event_id)
+    return result

@@ -11,7 +11,10 @@ import {
   ApiError,
   downloadBlob,
   deleteUniversityFile,
+  deleteUniversityRecord,
 } from '../../api/admin.js';
+import AddStudentForm from './AddStudentForm.jsx';
+import { groupByEvent, outcomeOf, studentsCount } from '../../utils/uniFiles.js';
 
 const ACCEPTED_EXTENSIONS = ['.xlsx', '.csv'];
 const MAX_SIZE_MB = 10;
@@ -69,8 +72,15 @@ export default function AdminUniversityFiles({
   const [report, setReport] = useState(null);
   const [deleteOptionsId, setDeleteOptionsId] = useState(null);
 
+  const [query, setQuery] = useState('');
+  const [openGroups, setOpenGroups] = useState(() => new Set());
+  const [detailsId, setDetailsId] = useState(null);
+  const [addingId, setAddingId] = useState(null);
+  const [added, setAdded] = useState(null);
+  const [results, setResults] = useState([]);
+  const [progress, setProgress] = useState('');
+
   const loadFiles = useCallback(() => {
-    setLoading(true);
     listUniversityFiles()
       .then((res) => {
         const items = Array.isArray(res) ? res : res?.items || [];
@@ -104,11 +114,6 @@ export default function AdminUniversityFiles({
       cancel = true;
     };
   }, [loadFiles]);
-
-  const eventName = useCallback(
-    (id) => events.find((ev) => String(ev.id) === String(id))?.name || `حفل #${id}`,
-    [events]
-  );
 
   const validateFile = (file) => {
     if (!file) return 'اختر ملفاً أولاً.';
@@ -160,27 +165,45 @@ export default function AdminUniversityFiles({
     downloadBlob(blob, 'upload-errors.csv');
   };
 
-  const handleUpload = async (file) => {
-    const invalid = validateFile(file);
-    if (invalid) {
-      setUploadError(invalid);
-      return;
-    }
+  const handleUpload = async (list) => {
+    const picked = Array.from(list || []);
+    if (picked.length === 0) return;
     setBusy(true);
     setUploadError('');
     setReport(null);
-    try {
-      const res = await uploadUniversityFile(file, uploadEventId || null);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      loadFiles();
-      const r = buildReport(res);
-      if (r) setReport(r);
-    } catch (err) {
-      setUploadError(apiErrorMessage(err, 'تعذّر رفع الملف.'));
-    } finally {
-      setBusy(false);
-      setDragOver(false);
+    setResults([]);
+    const done = [];
+    let last = null;
+    for (const file of picked) {
+      setProgress(`جارٍ رفع ${done.length + 1} من ${picked.length}: ${file.name}`);
+      const invalid = validateFile(file);
+      if (invalid) {
+        done.push({ name: file.name, ok: false, text: invalid, errors: [] });
+      } else {
+        try {
+          const res = await uploadUniversityFile(file, uploadEventId || null);
+          last = res;
+          done.push({ name: file.name, ...outcomeOf(res) });
+        } catch (err) {
+          done.push({ name: file.name, ok: false, text: apiErrorMessage(err, 'تعذّر رفع الملف.'), errors: [] });
+        }
+      }
+      setResults([...done]);
     }
+    // a single file keeps its detailed report; several are listed one line each
+    if (picked.length === 1 && last) {
+      const r = buildReport(last);
+      if (r) {
+        setReport(r);
+        setResults([]);
+      }
+    }
+    if (uploadEventId) setOpenGroups((open) => new Set(open).add(String(uploadEventId)));
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    setProgress('');
+    setBusy(false);
+    setDragOver(false);
+    loadFiles();
   };
 
   const handleLink = async (fileId) => {
@@ -193,6 +216,7 @@ export default function AdminUniversityFiles({
     setReport(null);
     try {
       const res = await linkUniversityFile(fileId, Number(linkEventId));
+      setOpenGroups((open) => new Set(open).add(String(linkEventId)));
       setLinkingId(null);
       setLinkEventId('');
       loadFiles();
@@ -222,6 +246,190 @@ export default function AdminUniversityFiles({
       setBusy(false);
     }
   };
+
+  const handleAdded = (student, keepOpen) => {
+    setAdded(student);
+    if (!keepOpen) setAddingId(null);
+    loadFiles();
+  };
+
+  const handleUndo = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await deleteUniversityRecord(added.record_id);
+      setAdded(null);
+      loadFiles();
+    } catch (err) {
+      setError(apiErrorMessage(err, 'تعذّر التراجع.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const groups = groupByEvent(files, events, query);
+  const collegesOf = (file) =>
+    events.find((ev) => String(ev.id) === String(file.event_id))?.colleges ||
+    (file.colleges || []).map((c) => ({ id: c.college_id, name: c.name }));
+  const isOpen = (key) => query.trim() !== '' || openGroups.has(key) || groups.length === 1;
+  const toggleGroup = (key) =>
+    setOpenGroups((open) => {
+      const next = new Set(open);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  const renderDetails = (f) => (
+    <div className="uf-panel">
+      <div className="uf-item-line">
+        <span className="uf-item-key">الكليات داخل الملف:</span>
+        <span className="uf-item-val">
+          {f.colleges && f.colleges.length > 0
+            ? f.colleges.map((c) => `${c.name} (${c.rows})`).join('، ')
+            : '—'}
+        </span>
+      </div>
+      <div className="uf-item-line">
+        <span className="uf-item-key">نتيجة الاستيراد:</span>
+        <span className="uf-item-val">
+          {f.status === 'failed' ? (
+            <strong style={{ color: '#ba1a1a' }}>
+              لم يُستورد شيء: {f.error_count || (f.errors || []).length} خطأ في الملف
+            </strong>
+          ) : (
+            <>
+              مضاف {f.rows_imported} · محدّث {f.rows_updated} · متجاهل {f.rows_skipped}
+              {f.rows_skipped_registered > 0 && ` · لم يُعدَّل ${f.rows_skipped_registered} (سجّلوا بالفعل)`}
+              {` · ${formatSize(f.size_bytes)}`}
+            </>
+          )}
+        </span>
+      </div>
+      {f.status === 'failed' && (f.errors || []).length > 0 && (
+        <details className="uf-item-errors">
+          <summary style={{ cursor: 'pointer', fontWeight: 'bold' }}>
+            عرض الأخطاء ({f.error_count || f.errors.length})
+          </summary>
+          <UploadErrorsTable
+            errors={f.errors}
+            count={f.error_count || f.errors.length}
+            onDownload={() => downloadErrorsCsv(f.errors)}
+          />
+        </details>
+      )}
+
+      {linkingId === f.id ? (
+        <div className="uf-link-row">
+          <select
+            className="uf-select"
+            aria-label="اختر الحفل"
+            value={linkEventId}
+            onChange={(e) => setLinkEventId(e.target.value)}
+          >
+            <option value="">اختر الحفل...</option>
+            {events.map((ev) => (
+              <option key={ev.id} value={ev.id}>{ev.name}</option>
+            ))}
+          </select>
+          <button type="button" className="uf-btn primary" disabled={busy} onClick={() => handleLink(f.id)}>
+            تأكيد الربط
+          </button>
+          <button
+            type="button"
+            className="uf-btn ghost"
+            onClick={() => {
+              setLinkingId(null);
+              setLinkEventId('');
+            }}
+          >
+            إلغاء
+          </button>
+        </div>
+      ) : (
+        <div className="uf-item-actions">
+          <button
+            type="button"
+            className="uf-btn ghost"
+            onClick={() => {
+              setLinkingId(f.id);
+              setLinkEventId(f.event_id ? String(f.event_id) : '');
+            }}
+          >
+            {f.event_id ? 'إعادة الربط' : 'ربط بحفل'}
+          </button>
+          <button type="button" className="uf-btn danger" disabled={busy} onClick={() => setDeleteOptionsId(f.id)}>
+            حذف الملف
+          </button>
+        </div>
+      )}
+      {deleteOptionsId === f.id && (
+        <div className="uf-delete-options" role="dialog" aria-label="خيارات حذف الملف">
+          <p className="uf-delete-title">اختر ماذا تريد حذفه من ملف «{f.original_name}»:</p>
+          <p className="uf-delete-warning">حذف السجلات لا يؤثر على سجلات مستوردة من ملفات أخرى.</p>
+          <div className="uf-item-actions">
+            <button type="button" className="uf-btn danger" disabled={busy} onClick={() => handleDelete(f.id, true)}>
+              حذف الملف والسجلات المستوردة
+            </button>
+            <button type="button" className="uf-btn ghost" disabled={busy} onClick={() => handleDelete(f.id, false)}>
+              حذف الملف فقط وإبقاء السجلات
+            </button>
+            <button type="button" className="uf-btn ghost" disabled={busy} onClick={() => setDeleteOptionsId(null)}>
+              إلغاء
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderFile = (f) => (
+    <li key={f.id} className="uf-file">
+      <div className="uf-row">
+        <span className="uf-row-name" title={f.original_name}>{f.original_name}</span>
+        <span className="uf-row-college">
+          {f.colleges?.[0]?.name || '—'}
+          {f.colleges?.length > 1 && ` +${f.colleges.length - 1}`}
+        </span>
+        <span className="uf-row-count">{studentsCount(f)} طالب</span>
+        {f.status !== 'imported' && (
+          <span className={`uf-badge ${f.status}`}>{STATUS_LABELS[f.status] || f.status}</span>
+        )}
+        <span className="uf-row-actions">
+          {f.status === 'imported' && f.event_id != null && (
+            <button
+              type="button"
+              className="uf-row-btn"
+              aria-expanded={addingId === f.id}
+              onClick={() => {
+                setAdded(null);
+                setAddingId(addingId === f.id ? null : f.id);
+              }}
+            >
+              + طالب
+            </button>
+          )}
+          <button
+            type="button"
+            className="uf-row-btn"
+            aria-label={`خيارات ${f.original_name}`}
+            aria-expanded={detailsId === f.id}
+            onClick={() => {
+              setDetailsId(detailsId === f.id ? null : f.id);
+              setLinkingId(null);
+              setDeleteOptionsId(null);
+            }}
+          >
+            ⋯
+          </button>
+        </span>
+      </div>
+      {addingId === f.id && (
+        <AddStudentForm file={f} colleges={collegesOf(f)} onAdded={handleAdded} onClose={() => setAddingId(null)} />
+      )}
+      {detailsId === f.id && renderDetails(f)}
+    </li>
+  );
 
   return (
     <div className="adm-app-container">
@@ -267,7 +475,7 @@ export default function AdminUniversityFiles({
         <section className="uf-hero">
           <h3 className="uf-hero-title">مركز ملفات البيانات</h3>
           <p className="uf-hero-sub">
-            ارفع ملفات بيانات الخريجين هنا، ثم اربط كل ملف بالحفل المناسب. يظهر لكل ملف الحفل المرتبط والكليات الموجودة داخله وعدد الصفوف المستوردة.
+            ارفع ملفاً أو عدة ملفات معاً. تظهر الملفات تحت حفلاتها، ويمكنك إضافة طالب إلى أي ملف دون إعادة رفعه.
           </p>
         </section>
 
@@ -276,7 +484,7 @@ export default function AdminUniversityFiles({
         )}
 
         <section className="uf-card">
-          <h4 className="uf-title">رفع ملف جديد</h4>
+          <h4 className="uf-title">رفع ملفات</h4>
 
           <div className="uf-upload-row">
             <label className="uf-field">
@@ -304,24 +512,21 @@ export default function AdminUniversityFiles({
             onDrop={(e) => {
               e.preventDefault();
               setDragOver(false);
-              const file = e.dataTransfer.files && e.dataTransfer.files[0];
-              if (file) handleUpload(file);
+              if (!busy) handleUpload(e.dataTransfer.files);
             }}
           >
             <span className="adm-symbol uf-drop-icon">upload_file</span>
-            <p className="uf-drop-text">اسحب الملف هنا أو اختره من جهازك</p>
+            <p className="uf-drop-text">اسحب ملفاً أو عدة ملفات إلى هنا</p>
             <p className="uf-drop-hint">
               الصيغ المسموحة: xlsx / csv — الحد الأقصى {MAX_SIZE_MB} ميغابايت
             </p>
             <input
               ref={fileInputRef}
               type="file"
+              multiple
               className="uf-file-input"
               accept={ACCEPTED_EXTENSIONS.join(',')}
-              onChange={(e) => {
-                const file = e.target.files && e.target.files[0];
-                if (file) handleUpload(file);
-              }}
+              onChange={(e) => handleUpload(e.target.files)}
             />
             <button
               type="button"
@@ -329,9 +534,26 @@ export default function AdminUniversityFiles({
               disabled={busy}
               onClick={() => fileInputRef.current && fileInputRef.current.click()}
             >
-              اختيار ملف
+              اختيار ملفات
             </button>
           </div>
+
+          {progress && <p className="uf-progress" role="status">{progress}</p>}
+          {results.length > 0 && (
+            <ul className="uf-results" aria-label="نتيجة كل ملف">
+              {results.map((r, i) => (
+                <li key={`${r.name}-${i}`} className={r.ok ? 'ok' : 'bad'}>
+                  <span className="uf-results-name">{r.name}</span>
+                  <span>{r.text}</span>
+                  {r.errors.length > 0 && (
+                    <button type="button" className="uf-row-btn" onClick={() => downloadErrorsCsv(r.errors)}>
+                      تنزيل الأخطاء
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
 
           {uploadError && (
             <p className="uf-error" role="alert">{uploadError}</p>
@@ -401,169 +623,52 @@ export default function AdminUniversityFiles({
         <section className="uf-list-wrap">
           <h4 className="uf-title">الملفات المرفوعة</h4>
 
+          {added && (
+            <div className="uf-added" role="status">
+              <span>أُضيف {added.full_name} ({added.university_id}).</span>
+              <button type="button" className="uf-btn ghost" disabled={busy} onClick={handleUndo}>
+                تراجع
+              </button>
+            </div>
+          )}
+
           {loading ? (
             <p className="uf-empty">جارٍ تحميل الملفات...</p>
           ) : files.length === 0 ? (
             <p className="uf-empty">لا توجد ملفات بعد. ارفع أول ملف من الأعلى.</p>
           ) : (
-            <div className="uf-list">
-              {files.map((f) => (
-                <article key={f.id} className="uf-item">
-                  <header className="uf-item-head">
-                    <div className="uf-item-main">
-                      <span className="adm-symbol uf-item-icon">description</span>
-                      <div className="uf-item-info">
-                        <span className="uf-item-name" title={f.original_name}>
-                          {f.original_name}
-                        </span>
-                        <span className="uf-item-meta">
-                          {formatSize(f.size_bytes)} · {f.rows_total} صف
-                        </span>
-                      </div>
-                    </div>
-                    <span className={`uf-badge ${f.status}`}>
-                      {STATUS_LABELS[f.status] || f.status}
-                    </span>
-                  </header>
-
-                  <div className="uf-item-body">
-                    <div className="uf-item-line">
-                      <span className="uf-item-key">الحفل المرتبط:</span>
-                      <span className="uf-item-val">
-                        {f.event_id ? eventName(f.event_id) : 'غير مرتبط'}
+            <>
+              <input
+                type="search"
+                className="uf-select uf-search"
+                aria-label="ابحث بكل الملفات"
+                placeholder="ابحث باسم الملف أو الكلية أو الحفل"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              {groups.length === 0 && <p className="uf-empty">لا ملفات تطابق البحث.</p>}
+              {groups.map((group) => {
+                const key = String(group.eventId ?? '');
+                const open = isOpen(key);
+                return (
+                  <div key={key} className="uf-group">
+                    <button
+                      type="button"
+                      className="uf-group-head"
+                      aria-expanded={open}
+                      onClick={() => toggleGroup(key)}
+                    >
+                      <span className="adm-symbol" aria-hidden="true">{open ? 'expand_more' : 'chevron_left'}</span>
+                      <span className="uf-group-name">{group.name}</span>
+                      <span className="uf-group-meta">
+                        عدد الملفات: {group.files.length} · الطلاب: {group.students}
                       </span>
-                    </div>
-                    <div className="uf-item-line">
-                      <span className="uf-item-key">الكليات داخل الملف:</span>
-                      <span className="uf-item-val">
-                        {f.colleges && f.colleges.length > 0
-                          ? f.colleges
-                              .map((c) => `${c.name} (${c.rows})`)
-                              .join('، ')
-                          : '—'}
-                      </span>
-                    </div>
-                    <div className="uf-item-line">
-                      <span className="uf-item-key">نتيجة الاستيراد:</span>
-                      <span className="uf-item-val">
-                        {f.status === 'failed' ? (
-                          <strong style={{ color: '#ba1a1a' }}>
-                            لم يُستورد شيء: {f.error_count || (f.errors || []).length} خطأ في الملف
-                          </strong>
-                        ) : (
-                          <>
-                            مضاف {f.rows_imported} · محدّث {f.rows_updated} · متجاهل {f.rows_skipped}
-                            {f.rows_skipped_registered > 0 && ` · لم يُعدَّل ${f.rows_skipped_registered} (سجّلوا بالفعل)`}
-                          </>
-                        )}
-                      </span>
-                    </div>
-                    {f.status === 'failed' && (f.errors || []).length > 0 && (
-                      <details className="uf-item-errors">
-                        <summary style={{ cursor: 'pointer', fontWeight: 'bold' }}>
-                          عرض الأخطاء ({f.error_count || f.errors.length})
-                        </summary>
-                        <UploadErrorsTable
-                          errors={f.errors}
-                          count={f.error_count || f.errors.length}
-                          onDownload={() => downloadErrorsCsv(f.errors)}
-                        />
-                      </details>
-                    )}
+                    </button>
+                    {open && <ul className="uf-files">{group.files.map(renderFile)}</ul>}
                   </div>
-
-                  {linkingId === f.id ? (
-                    <div className="uf-link-row">
-                      <select
-                        className="uf-select"
-                        value={linkEventId}
-                        onChange={(e) => setLinkEventId(e.target.value)}
-                      >
-                        <option value="">اختر الحفل...</option>
-                        {events.map((ev) => (
-                          <option key={ev.id} value={ev.id}>{ev.name}</option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        className="uf-btn primary"
-                        disabled={busy}
-                        onClick={() => handleLink(f.id)}
-                      >
-                        تأكيد الربط
-                      </button>
-                      <button
-                        type="button"
-                        className="uf-btn ghost"
-                        onClick={() => {
-                          setLinkingId(null);
-                          setLinkEventId('');
-                        }}
-                      >
-                        إلغاء
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="uf-item-actions">
-                      <button
-                        type="button"
-                        className="uf-btn ghost"
-                        onClick={() => {
-                          setLinkingId(f.id);
-                          setLinkEventId(f.event_id ? String(f.event_id) : '');
-                        }}
-                      >
-                        {f.event_id ? 'إعادة الربط' : 'ربط بحفل'}
-                      </button>
-                      <button
-                        type="button"
-                        className="uf-btn danger"
-                        disabled={busy}
-                        onClick={() => setDeleteOptionsId(f.id)}
-                      >
-                        حذف الملف
-                      </button>
-                    </div>
-                  )}
-                  {deleteOptionsId === f.id && (
-                    <div className="uf-delete-options" role="dialog" aria-label="خيارات حذف الملف">
-                      <p className="uf-delete-title">
-                        اختر ماذا تريد حذفه من ملف «{f.original_name}»:
-                      </p>
-                      <p className="uf-delete-warning">
-                        حذف السجلات لا يؤثر على سجلات مستوردة من ملفات أخرى.
-                      </p>
-                      <div className="uf-item-actions">
-                        <button
-                          type="button"
-                          className="uf-btn danger"
-                          disabled={busy}
-                          onClick={() => handleDelete(f.id, true)}
-                        >
-                          حذف الملف والسجلات المستوردة
-                        </button>
-                        <button
-                          type="button"
-                          className="uf-btn ghost"
-                          disabled={busy}
-                          onClick={() => handleDelete(f.id, false)}
-                        >
-                          حذف الملف فقط وإبقاء السجلات
-                        </button>
-                        <button
-                          type="button"
-                          className="uf-btn ghost"
-                          disabled={busy}
-                          onClick={() => setDeleteOptionsId(null)}
-                        >
-                          إلغاء
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </article>
-              ))}
-            </div>
+                );
+              })}
+            </>
           )}
         </section>
       </main>

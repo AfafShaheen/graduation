@@ -133,6 +133,10 @@ export async function getUniversityRecords(eventId, params) {
   });
 }
 
+export async function addUniversityStudent(fileId, data) {
+  return adminRequest(`/api/admin/university-files/${fileId}/students`, { method: "POST", body: data });
+}
+
 export async function deleteUniversityRecord(id) {
   return request(`/api/admin/university-records/${id}`, {
     method: "DELETE",

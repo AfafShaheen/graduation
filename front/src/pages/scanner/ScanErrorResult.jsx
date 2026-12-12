@@ -2,8 +2,8 @@ import React, { useEffect } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import '../../style/ScanErrorResult.css';
 import unionLogo from '../../assets/only-logo.png';
-import { getScannerEvent } from '../../api/session';
-import { scanWho } from '../../utils/scanWho';
+import { scanPlace, scanWho } from '../../utils/scanWho';
+import ScanPlace from '../../components/ScanPlace';
 
 const META = {
   already_used: {
@@ -36,7 +36,7 @@ const META = {
     title: "دخول مرفوض",
     subtitle: "التذكرة غير موجودة في النظام",
     reason: "رمز غير مسجّل",
-    alert: "تأكد من أن الرمز تابع لمنظومة تذاكر هذا الحفل.",
+    alert: "تأكد من أن الرمز تابع لمنظومة تذاكر حفلات التخرج.",
   },
   ticket_not_confirmed: {
     icon: "pending",
@@ -75,9 +75,9 @@ export default function ScanErrorResult({
   const state = location.state ?? {};
   const queryError = preview ? searchParams.get('type') : null;
   const errorType = errorTypeProp || state.errorType || queryError || state.result?.decision?.toLowerCase() || 'already_used';
-  const ceremonyName = getScannerEvent()?.name ?? state.event?.name ?? 'حفل التخرج';
   const resultMessage = result?.message || state.result?.message;
   const who = scanWho(result || state.result);
+  const place = scanPlace(result || state.result);
 
   const meta = META[errorType] || META[errorType.toLowerCase()] || META.already_used;
   const isCompanionError = errorType === 'companion_error' || errorType === 'not_activated';
@@ -99,7 +99,7 @@ export default function ScanErrorResult({
             <img className="scan-err-header-logo" src={unionLogo} alt="شعار اتحاد الطلبة" />
             <div>
               <h1 className="scan-err-header-title">ماسح التذاكر — جامعة حمص</h1>
-              <p className="scan-err-header-sub">{ceremonyName}</p>
+              <p className="scan-err-header-sub">كل الحفلات</p>
             </div>
           </div>
         </header>
@@ -144,6 +144,7 @@ export default function ScanErrorResult({
                 {who.isCompanion && <span className="scan-err-who-sub">{who.label}</span>}
               </div>
             )}
+            <ScanPlace place={place} />
 
             {isCompanionError && (
               <div className="scan-err-body">

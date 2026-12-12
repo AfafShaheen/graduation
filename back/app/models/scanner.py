@@ -15,7 +15,7 @@ class ScannerModel(Base):
     # an encrypted copy the admin can read back (see app/core/secret_box.py); login uses the hash only
     password_enc = Column(Text, nullable=True)
     created_by_admin_id = Column(Integer, ForeignKey("admins.id", ondelete="RESTRICT"), nullable=False, index=True)
-    event_id = Column(Integer, ForeignKey("events.id", ondelete="CASCADE"), nullable=False, index=True)
+    event_id = Column(Integer, ForeignKey("events.id", ondelete="SET NULL"), nullable=True, index=True)  # not used: every account scans every ceremony
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     admin = relationship("AdminModel", backref="scanners")

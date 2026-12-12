@@ -66,8 +66,7 @@ async def test_login_success(client, make_event, make_admin, make_scanner):
     assert body["token_type"] == "bearer"
     assert body["expires_in"] == 12 * 3600
     assert body["access_token"]
-    assert body["event"]["id"] == event.id
-    assert body["event"]["name"] == event.name
+    assert body["event"] is None
 
 
 async def test_login_wrong_password_and_unknown_user_same_message(
@@ -113,49 +112,7 @@ async def test_login_same_username_different_passwords_per_event(
 
     assert first.status_code == 200, first.text
     assert second.status_code == 200, second.text
-    assert first.json()["event"]["id"] == event_one.id
-    assert second.json()["event"]["id"] == event_two.id
-
-    wrong_event = await client.post(
-        "/api/scanner/auth/login",
-        json={"username": "shared", _PW_FIELD: _SCANNER_PW, "event_id": event_two.id},
-    )
-    assert wrong_event.status_code == 401
-    assert wrong_event.json()["detail"] == messages.SCANNER_LOGIN_FAILED
-
-
-async def test_login_same_username_same_password_requires_event(
-    client, make_event, make_admin, make_scanner
-):
-    event_one = await make_event(name="حفل 1")
-    event_two = await make_event(name="حفل 2")
-    admin = await make_admin()
-
-    await make_scanner(admin.id, event_one.id, username="shared", pw=_SCANNER_PW)
-    await make_scanner(admin.id, event_two.id, username="shared", pw=_SCANNER_PW)
-
-    ambiguous = await client.post(
-        "/api/scanner/auth/login",
-        json={"username": "shared", _PW_FIELD: _SCANNER_PW},
-    )
-    assert ambiguous.status_code == 409, ambiguous.text
-    detail = ambiguous.json()["detail"]
-    assert detail["message"] == messages.SCANNER_EVENT_REQUIRED
-    assert detail["code"] == "SCANNER_EVENT_REQUIRED"
-    assert {item["id"] for item in detail["events"]} == {event_one.id, event_two.id}
-    for item in detail["events"]:
-        assert {"id", "name", "event_date"} <= set(item)
-
-    chosen = await client.post(
-        "/api/scanner/auth/login",
-        json={
-            "username": "shared",
-            _PW_FIELD: _SCANNER_PW,
-            "event_id": event_two.id,
-        },
-    )
-    assert chosen.status_code == 200, chosen.text
-    assert chosen.json()["event"]["id"] == event_two.id
+    assert first.json()["event"] is None and second.json()["event"] is None
 
 
 async def test_login_rate_limit(client, make_event, make_admin, make_scanner):
@@ -269,7 +226,7 @@ async def test_scan_unconfirmed_ticket(
     assert resp.json()["valid"] is False
 
 
-async def test_scan_wrong_event(
+async def test_scan_a_ticket_of_another_ceremony(
     client, db, make_event, make_admin, make_scanner, make_college, make_graduate, make_ticket
 ):
     event = await make_event(name="حفل الأول")
@@ -284,8 +241,8 @@ async def test_scan_wrong_event(
         headers=_auth(access_value),
         json={"code": str(codes[0].code_value)},
     )
-    assert resp.json()["decision"] == "WRONG_EVENT"
-    assert resp.json()["valid"] is False
+    assert resp.json()["decision"] == "SUCCESS"
+    assert resp.json()["valid"] is True
 
 
 async def test_scan_malformed_and_unknown_not_found(
@@ -348,7 +305,7 @@ async def test_scan_response_has_no_personal_data(
     # the volunteer sees a name; nothing that identifies the person any further
     assert set(resp.json().keys()) <= {
         "valid", "decision", "message", "code_type",
-        "graduate_name", "companion_number", "companions_count", "ticket_event_name",
+        "graduate_name", "companion_number", "companions_count", "ticket_event_name", "college_name",
     }
     for leaked in ("university_id", "email", "phone", "graduate_id", "unique_graduate_code"):
         assert leaked not in resp.json()

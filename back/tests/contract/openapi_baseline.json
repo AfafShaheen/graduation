@@ -2129,6 +2129,17 @@
               }
             ]
           },
+          "college_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "College Name"
+          },
           "companion_number": {
             "anyOf": [
               {
@@ -2198,9 +2209,16 @@
         "additionalProperties": false,
         "properties": {
           "event_id": {
-            "exclusiveMinimum": 0.0,
-            "title": "Event Id",
-            "type": "integer"
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
           },
           "password": {
             "title": "Password",
@@ -2215,8 +2233,7 @@
         },
         "required": [
           "username",
-          "password",
-          "event_id"
+          "password"
         ],
         "title": "ScannerCreate",
         "type": "object"
@@ -2282,8 +2299,15 @@
             "type": "string"
           },
           "event_id": {
-            "title": "Event Id",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
           },
           "id": {
             "title": "Id",
@@ -2308,7 +2332,6 @@
         "required": [
           "id",
           "username",
-          "event_id",
           "created_at"
         ],
         "title": "ScannerResponse",
@@ -2321,7 +2344,14 @@
             "type": "string"
           },
           "event": {
-            "$ref": "#/components/schemas/EventBrief"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventBrief"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "expires_in": {
             "title": "Expires In",
@@ -2345,8 +2375,7 @@
           "access_token",
           "expires_in",
           "refresh_token",
-          "refresh_expires_in",
-          "event"
+          "refresh_expires_in"
         ],
         "title": "ScannerTokenResponse",
         "type": "object"
@@ -3137,6 +3166,114 @@
           "error_count"
         ],
         "title": "UniversityRecordUploadSummary",
+        "type": "object"
+      },
+      "UniversityStudentCreate": {
+        "description": "One student typed by the admin; checked by the same rules as a row of a file.",
+        "properties": {
+          "college_id": {
+            "title": "College Id",
+            "type": "integer"
+          },
+          "father_name": {
+            "maxLength": 120,
+            "title": "Father Name",
+            "type": "string"
+          },
+          "first_name": {
+            "maxLength": 120,
+            "title": "First Name",
+            "type": "string"
+          },
+          "gender": {
+            "maxLength": 10,
+            "title": "Gender",
+            "type": "string"
+          },
+          "gpa": {
+            "maxLength": 10,
+            "title": "Gpa",
+            "type": "string"
+          },
+          "last_name": {
+            "maxLength": 120,
+            "title": "Last Name",
+            "type": "string"
+          },
+          "major_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Major Id"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "top_status": {
+            "anyOf": [
+              {
+                "maxLength": 30,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Status"
+          },
+          "university_id": {
+            "maxLength": 100,
+            "title": "University Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "university_id",
+          "college_id",
+          "first_name",
+          "last_name",
+          "father_name",
+          "gender",
+          "gpa"
+        ],
+        "title": "UniversityStudentCreate",
+        "type": "object"
+      },
+      "UniversityStudentResponse": {
+        "properties": {
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "integer"
+          },
+          "university_id": {
+            "title": "University Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_id",
+          "university_id",
+          "full_name"
+        ],
+        "title": "UniversityStudentResponse",
         "type": "object"
       },
       "UserVerifyStep1": {
@@ -5984,24 +6121,6 @@
     "/api/admin/scanners": {
       "get": {
         "operationId": "list_scanners_api_admin_scanners_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "event_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Event Id"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {
@@ -6016,16 +6135,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           }
         },
         "security": [
@@ -6819,6 +6928,63 @@
           }
         ],
         "summary": "Link File",
+        "tags": [
+          "Admin University Data Files"
+        ]
+      }
+    },
+    "/api/admin/university-files/{file_id}/students": {
+      "post": {
+        "operationId": "add_file_student_api_admin_university_files__file_id__students_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UniversityStudentCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UniversityStudentResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add File Student",
         "tags": [
           "Admin University Data Files"
         ]

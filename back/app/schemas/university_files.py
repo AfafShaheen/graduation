@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from datetime import datetime
 from typing import List, Optional
 
@@ -38,3 +38,24 @@ class UniversityFileListResponse(BaseModel):
 
 class UniversityFileLinkRequest(BaseModel):
     event_id: int
+
+
+class UniversityStudentCreate(BaseModel):
+    """One student typed by the admin; checked by the same rules as a row of a file."""
+
+    university_id: str = Field(..., max_length=100)
+    college_id: int
+    first_name: str = Field(..., max_length=120)
+    last_name: str = Field(..., max_length=120)
+    father_name: str = Field(..., max_length=120)
+    gender: str = Field(..., max_length=10)
+    gpa: str = Field(..., max_length=10)
+    major_id: Optional[int] = None
+    top_status: Optional[str] = Field(None, max_length=30)
+    phone: Optional[str] = Field(None, max_length=30)
+
+
+class UniversityStudentResponse(BaseModel):
+    record_id: int
+    university_id: str
+    full_name: str

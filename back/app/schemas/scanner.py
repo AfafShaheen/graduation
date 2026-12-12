@@ -17,7 +17,8 @@ class ScannerCreate(BaseModel):
 
     username: str = Field(..., min_length=3, max_length=50)
     password: str
-    event_id: int = Field(..., gt=0)
+    # ignored: kept so an admin page loaded before the change can still create an account
+    event_id: Optional[int] = Field(None, gt=0)
 
     @field_validator("username")
     @classmethod
@@ -38,7 +39,7 @@ class ScannerResponse(BaseModel):
 
     id: int
     username: str
-    event_id: int
+    event_id: Optional[int] = None
     created_at: datetime
     # shown to the admin as it is; None for a scanner made before copies were kept (reset it once)
     password: Optional[str] = None
